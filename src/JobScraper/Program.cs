@@ -122,6 +122,7 @@ static void AddBackgroundServices(IServiceCollection services)
     services.AddHostedService(sp => sp.GetRequiredService<JobNotifier>());
     services.AddSingleton<ScheduledExport>();
     services.AddHostedService(sp => sp.GetRequiredService<ScheduledExport>());
+    services.AddHostedService<JobScraper.Diagnostics.MemoryTrimmer>();
 }
 
 static string ResolvePath(string p, IHostEnvironment env) => Path.IsPathRooted(p) ? p : Path.Combine(env.ContentRootPath, p);

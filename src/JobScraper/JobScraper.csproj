@@ -5,7 +5,15 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <UserSecretsId>dotnet-JobScraper-f4c1bd00-d19f-4f89-b96e-fdb2738b8c35</UserSecretsId>
+    <!-- Memory: a small heap matters more than throughput for a background service (see Diagnostics/MemoryTrimmer.cs). -->
+    <ServerGarbageCollection>false</ServerGarbageCollection>
+    <ConcurrentGarbageCollection>false</ConcurrentGarbageCollection>
   </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Compact the heap more readily instead of growing it (0-9; 7 favours a small heap). -->
+    <RuntimeHostConfigurationOption Include="System.GC.ConserveMemory" Value="7" />
+  </ItemGroup>
 
   <ItemGroup>
     <!-- The web UI (Kestrel, minimal APIs, static files) without switching to the Web SDK's file conventions. -->
