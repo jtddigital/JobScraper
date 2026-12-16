@@ -56,9 +56,13 @@ public sealed class ScraperStatus
             workingSetMb = Mb(process.WorkingSet64), privateMb = Mb(process.PrivateMemorySize64), heapMb = Mb(gc.HeapSizeBytes),
             fragmentedMb = Mb(gc.FragmentedBytes), committedMb = Mb(gc.TotalCommittedBytes), peakWorkingSetMb = Mb(process.PeakWorkingSet64),
             gcCounts = new[] { GC.CollectionCount(0), GC.CollectionCount(1), GC.CollectionCount(2) },
-            serverGc = System.Runtime.GCSettings.IsServerGC,
+            serverGc = System.Runtime.GCSettings.IsServerGC, concurrentGc = Config("ConcurrentGC"), conserveMemory = Config("GCConserveMem"),
+            trims = Diagnostics.MemoryTrimmer.Trims,
         };
     }
+
+    /// <summary>A setting the garbage collector is actually using (from runtimeconfig.json or DOTNET_ environment variables).</summary>
+    private static object? Config(string name) => GC.GetConfigurationVariables().TryGetValue(name, out var v) ? v : null;
 
     public object ToDto()
     {
