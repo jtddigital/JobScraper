@@ -114,6 +114,26 @@ public sealed partial class TemplateLoader(ILogger<TemplateLoader> logger)
         return entries.Select(e => Resolve(e, presets, file)).ToList();
     }
 
+    /// <summary>The presets in use: the shipped ones, replaced by name by those in <see cref="ScraperOptions.ExtraPresetsDirectory"/>.</summary>
+    public Dictionary<string, JsonObject> LoadPresets(ScraperOptions o, Func<string, string> resolve)
+    {
+        var presets = LoadPresets(resolve(o.PresetsDirectory));
+        if (!string.IsNullOrWhiteSpace(o.ExtraPresetsDirectory))
+            foreach (var (name, preset) in LoadPresets(resolve(o.ExtraPresetsDirectory))) presets[name] = preset;
+        return presets;
+    }
+
+    /// <summary>The site objects in a site file, as written (before presets are merged in). Throws on a file that isn't valid JSON.</summary>
+    public static List<JsonObject> ReadSiteObjects(string file)
+    {
+        var root = JsonNode.Parse(File.ReadAllText(file), documentOptions: DocOptions) ?? throw new InvalidDataException("File is empty.");
+        return root is JsonArray arr ? arr.Select(n => n as JsonObject ?? throw new InvalidDataException("Expected an object.")).ToList() : [root.AsObject()];
+    }
+
+    /// <summary>Parses a site object written by hand (comments and trailing commas allowed).</summary>
+    public static JsonObject ParseSiteObject(string json) =>
+        JsonNode.Parse(json, documentOptions: DocOptions) as JsonObject ?? throw new InvalidDataException("Expected a JSON object: { \"name\": ... }.");
+
     private Dictionary<string, JsonObject> LoadPresets(string presetsDir)
     {
         var presets = new Dictionary<string, JsonObject>(StringComparer.OrdinalIgnoreCase);

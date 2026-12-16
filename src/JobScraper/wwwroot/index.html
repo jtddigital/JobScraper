@@ -14,6 +14,7 @@
       <button type="button" id="scraper-status" class="scraper-status" hidden></button>
       <button type="button" id="ai-status" class="ai-status" hidden></button>
       <button type="button" id="btn-export" class="btn" title="Download jobs as a CSV file for Excel">Export</button>
+      <button type="button" id="btn-companies" class="btn" title="The companies scraped: their settings, jobs and problems; add more">Companies</button>
       <button type="button" id="btn-automation" class="btn">Automation</button>
       <button type="button" id="btn-profile" class="btn" title="Your resume and context: upload, edit, version history">Resume &amp; context</button>
       <button type="button" id="btn-settings" class="btn" title="Anthropic API key and AI models">Settings</button>
@@ -312,6 +313,13 @@
       <h3 class="v-head">Sent by this automation</h3>
       <div id="wh-recent"></div>
     </section>
+  </aside>
+
+  <aside id="companies-panel" class="drawer profile wide" hidden aria-labelledby="companies-title" tabindex="-1">
+    <button type="button" class="close" data-act="close-companies" aria-label="Close">&times;</button>
+    <h2 id="companies-title">Companies</h2>
+    <p class="sub">Every company JobScraper checks for jobs: how it's set up, what it found, and what went wrong.</p>
+    <div id="co-view"></div>
   </aside>
 
   <aside id="settings" class="drawer profile" hidden aria-labelledby="settings-title" tabindex="-1">
