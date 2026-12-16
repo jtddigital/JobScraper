@@ -3,6 +3,8 @@
 GET  /site/jobs.json        a career site whose list grows by one job per request
 POST /v1/messages           the Claude Messages API: rates titles with fixed rules
 POST /api/webhook/<id>      a Home Assistant webhook: records each call (ids containing "fail" answer 500)
+GET  /site/jobs.json?posting=local   the same jobs, with links to /posting/<n> here instead of fake-careers.example
+GET  /posting/<n>           a posting page (JSON-LD JobPosting); GET /block-postings?on=1 makes it answer 423 + Retry-After: 1
 GET  /v1/models              the Models API: keys containing "invalid" get a 401 (used by the Settings panel's key check)
 GET  /received              what the webhook received, and request counts
 """
@@ -16,7 +18,9 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 lock = threading.Lock()
 received = []
 dropped = set()
-calls = {"site": int(sys.argv[2]) if len(sys.argv) > 2 else 0, "claude": 0, "titles": 0, "models": 0}
+calls = {"site": int(sys.argv[2]) if len(sys.argv) > 2 else 0, "claude": 0, "titles": 0, "models": 0, "postings": 0, "refused": 0,
+         "analyses": 0, "last_posting": None}
+blocked = {"on": False}
 seen_keys = {"messages": None, "models": None}  # sha256 of the last API key seen, never the key itself
 TITLES = ["Senior IT Systems Engineer", "Validation Manager", "Lab Technician", "Veeva Vault Administrator",
           "Clinical Data Manager", "Warehouse Associate", "IT Infrastructure Lead", "Quality Systems Specialist"]
@@ -80,9 +84,28 @@ class Handler(BaseHTTPRequestHandler):
             with lock:
                 calls["site"] += 1
                 n = 2 + calls["site"]
+            base = f"http://{self.headers.get('Host')}/posting/" if "posting=local" in self.path else "https://fake-careers.example/jobs/"
             jobs = [{"id": f"fake-{i}", "title": TITLES[i % len(TITLES)] + (f" {i // len(TITLES) + 1}" if i >= len(TITLES) else ""),
-                     "location": "Remote", "url": f"https://fake-careers.example/jobs/{i}"} for i in range(n) if i not in dropped]
+                     "location": "Remote", "url": f"{base}{i}"} for i in range(n) if i not in dropped]
             return self.send(200, {"jobs": jobs})
+        if self.path.startswith("/block-postings"):
+            blocked["on"] = "on=1" in self.path
+            return self.send(200, {"blocked": blocked["on"]})
+        if self.path.startswith("/posting/"):
+            with lock:
+                calls["postings"] += 1
+                if blocked["on"]:
+                    calls["refused"] += 1
+            if blocked["on"]:
+                self.send_response(423)
+                self.send_header("Retry-After", "1")
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+                return
+            n = self.path.rsplit("/", 1)[1]
+            desc = f"FETCHED POSTING {n}. We are hiring a validation lead for GxP systems. " * 3
+            html = f'<html><head><script type="application/ld+json">{{"@type": "JobPosting", "title": "Job {n}", "description": "{desc}"}}</script></head><body>Job</body></html>'
+            return self.send(200, html.encode(), "text/html")
         if self.path.startswith("/drop"):
             ids = self.path.partition("ids=")[2]
             with lock:
@@ -108,6 +131,8 @@ class Handler(BaseHTTPRequestHandler):
                             "context": {"fit": 75, "relevance": "Remote IT role", "rationale": "Test rationale."}}
                 with lock:
                     calls["claude"] += 1
+                    calls["analyses"] += 1
+                    calls["last_posting"] = posting.split("<posting>", 1)[1].strip()[:60]
                     seen_keys["messages"] = self.key_hash()
                 return self.send(200, {
                     "id": "msg_test", "type": "message", "role": "assistant", "model": req.get("model"),

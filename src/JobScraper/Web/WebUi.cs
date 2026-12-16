@@ -48,7 +48,8 @@ public sealed record ViewSaveRequest(long? Id, string? Name, JobFilter? Filter, 
 /// <c>kind</c> is "titles" (screen titles) or "analyze". <c>Keys</c> picks specific jobs to analyze. <c>OnlyNew</c> skips
 /// jobs with results from an earlier version of the resume or context.
 /// </summary>
-public sealed record AiRequest(string Kind, string? Site, int? Days, int? Limit, bool Redo, string[]? Keys, bool OnlyNew = false);
+public sealed record AiRequest(string Kind, string? Site, int? Days, int? Limit, bool Redo, string[]? Keys, bool OnlyNew = false,
+    string? PostingText = null);
 
 /// <summary>New context text; <c>BaseSha</c> is the version the editor started from (to tell when the file changed meanwhile).</summary>
 public sealed record ContextSaveRequest(string? Text, string? BaseSha);
@@ -70,7 +71,12 @@ public static class WebUi
         var proxy = System.Net.IPAddress.Parse(ui.IngressProxy);
         app.Use((ctx, next) => ingress ? IngressOnly(ctx, next, proxy) : LocalOnly(ctx, next));
         app.UseDefaultFiles();
-        app.UseStaticFiles();
+        // The page's files are checked on every load (cheap: unchanged files answer 304), so an update is never hidden
+        // behind a cached old app.js.
+        app.UseStaticFiles(new StaticFileOptions
+        {
+            OnPrepareResponse = ctx => ctx.Context.Response.Headers.CacheControl = "no-cache",
+        });
 
         var api = app.MapGroup("/api");
 
@@ -206,7 +212,8 @@ public static class WebUi
                     (AiSession s, TitlePlan p) => tasks.Start("titles", $"Screening {p.Titles.Count:N0} titles",
                         (t, ct) => runner.ScreenTitlesAsync(s, p, t, ct)),
                     (AiSession s, AnalysisPlan p) => tasks.Start("analyze", p.Jobs.Count == 1 ? $"Analyzing {p.Jobs[0].Title}" : $"Analyzing {p.Jobs.Count} jobs",
-                        (t, ct) => runner.AnalyzeAsync(s, p, t, ct)),
+                        // Pasted posting text applies only to analyzing one job.
+                        (t, ct) => runner.AnalyzeAsync(s, p, t, ct, p.Jobs.Count == 1 ? req.PostingText : null)),
                     _ => throw new InvalidOperationException(),
                 };
                 return Results.Ok(task.ToDto());

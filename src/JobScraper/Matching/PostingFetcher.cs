@@ -16,13 +16,70 @@ public sealed record AiJob(string Site, string? JobId, string Title, string? Com
     public string Key => JobScraper.Jobs.JobFields.JobKey(Site, JobId, Title, Url);
 }
 
-/// <summary>The fetched posting: its text, where it came from, and what went wrong (if anything).</summary>
-public sealed record PostingText(string? Text, string Source, string? Problem);
+/// <summary>
+/// The fetched posting: its text, where it came from, and what went wrong (if anything). <see cref="RateLimited"/>: the
+/// site kept refusing (HTTP 423, 429 or 503), so there's no point asking Claude yet.
+/// </summary>
+public sealed record PostingText(string? Text, string Source, string? Problem, bool RateLimited = false);
 
-/// <summary>Fetches the full text of a job posting, using the site template's <see cref="PostingSpec"/> when it has one.</summary>
+/// <summary>
+/// Fetches the full text of a job posting, using the site template's <see cref="PostingSpec"/> when it has one. Career sites
+/// limit how fast they answer (Workday and others answer 423 Locked or 429), so postings from one site are fetched one at a
+/// time, a little apart, and a refusal is retried after the wait the site asks for.
+/// </summary>
 public sealed partial class PostingFetcher(IHttpClientFactory httpFactory)
 {
     private static readonly HtmlParser Parser = new();
+
+    /// <summary>Time between two requests to the same site.</summary>
+    public static TimeSpan Spacing { get; set; } = TimeSpan.FromSeconds(1.5);
+
+    /// <summary>Waits before the retries when the site doesn't say how long (it usually does, in Retry-After).</summary>
+    public static TimeSpan[] Backoff { get; set; } = [TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(15), TimeSpan.FromSeconds(30)];
+
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, SemaphoreSlim> Hosts = new(StringComparer.OrdinalIgnoreCase);
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, DateTime> LastRequest = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>A posting the user pasted (the site couldn't be read, or they had it already).</summary>
+    public static PostingText Pasted(string text, int maxChars)
+    {
+        text = text.Trim();
+        return text.Length > maxChars
+            ? new PostingText(text[..maxChars], "pasted", $"pasted text cut from {text.Length:N0} to {maxChars:N0} characters")
+            : new PostingText(text, "pasted", null);
+    }
+
+    private static bool Refused(HttpStatusCode code) => (int)code is 423 or 429 or 503;
+
+    /// <summary>Sends one request to a site, one at a time per site and spaced out, retrying while it refuses.</summary>
+    private async Task<(HttpResponseMessage? Response, string? Refusal)> SendPacedAsync(Func<HttpRequestMessage> build, Uri uri, CancellationToken ct)
+    {
+        var gate = Hosts.GetOrAdd(uri.Host, _ => new SemaphoreSlim(1, 1));
+        await gate.WaitAsync(ct);
+        try
+        {
+            for (var attempt = 0; ; attempt++)
+            {
+                if (LastRequest.TryGetValue(uri.Host, out var last) && DateTime.UtcNow - last < Spacing)
+                    await Task.Delay(Spacing - (DateTime.UtcNow - last), ct);
+                LastRequest[uri.Host] = DateTime.UtcNow;
+                using var req = build();
+                var resp = await httpFactory.CreateClient(SiteScraper.HttpClientName).SendAsync(req, ct);
+                if (!Refused(resp.StatusCode)) return (resp, null);
+                var refusal = $"HTTP {(int)resp.StatusCode} {resp.ReasonPhrase}";
+                var wait = resp.Headers.RetryAfter?.Delta
+                           ?? (resp.Headers.RetryAfter?.Date is { } date ? date - DateTimeOffset.UtcNow : (TimeSpan?)null)
+                           ?? (attempt < Backoff.Length ? Backoff[attempt] : TimeSpan.Zero);
+                resp.Dispose();
+                if (attempt >= Backoff.Length || wait > TimeSpan.FromMinutes(2)) return (null, refusal);
+                await Task.Delay(wait < TimeSpan.Zero ? TimeSpan.Zero : wait, ct);
+            }
+        }
+        finally
+        {
+            gate.Release();
+        }
+    }
 
     public async Task<PostingText> FetchAsync(SiteTemplate? site, AiJob job, int maxChars, CancellationToken ct)
     {
@@ -33,17 +90,24 @@ public sealed partial class PostingFetcher(IHttpClientFactory httpFactory)
         string body;
         try
         {
-            using var req = new HttpRequestMessage(HttpMethod.Get, uri);
-            if (spec.Type == "json")
+            HttpRequestMessage Build()
             {
-                foreach (var (k, v) in site?.Request.Headers.Where(h => !h.Key.Equals("Content-Type", StringComparison.OrdinalIgnoreCase)) ?? [])
-                    req.Headers.TryAddWithoutValidation(k, v);
+                var req = new HttpRequestMessage(HttpMethod.Get, uri);
+                if (spec.Type == "json")
+                {
+                    foreach (var (k, v) in site?.Request.Headers.Where(h => !h.Key.Equals("Content-Type", StringComparison.OrdinalIgnoreCase)) ?? [])
+                        req.Headers.TryAddWithoutValidation(k, v);
+                }
+                else
+                {
+                    req.Headers.Accept.ParseAdd("text/html,application/xhtml+xml");
+                }
+                return req;
             }
-            else
-            {
-                req.Headers.Accept.ParseAdd("text/html,application/xhtml+xml");
-            }
-            using var resp = await httpFactory.CreateClient(SiteScraper.HttpClientName).SendAsync(req, ct);
+            var (response, refusal) = await SendPacedAsync(Build, uri, ct);
+            if (refusal is not null)
+                return new PostingText(null, url, $"the site is limiting requests ({refusal}), even after waiting", RateLimited: true);
+            using var resp = response!;
             if (!resp.IsSuccessStatusCode) return new PostingText(null, url, $"HTTP {(int)resp.StatusCode} {resp.ReasonPhrase}");
             body = await resp.Content.ReadAsStringAsync(ct);
         }

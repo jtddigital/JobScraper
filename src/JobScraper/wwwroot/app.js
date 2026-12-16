@@ -764,10 +764,17 @@ async function startAi(request) {
       <p class="estimate">${what} with <b>${esc(plan.model)}</b> (effort ${esc(plan.effort)}).</p>
       ${plan.lowUsd != null ? `<p>Estimated cost: <b>${money(plan.lowUsd, plan.highUsd)}</b> at list prices.</p>` : ""}${redo}`;
   }
+  // One job: its description can be pasted, for sites that block or rate-limit reading it.
+  const paste = request.kind === "analyze" && request.keys?.length === 1 ? `
+    <label class="field paste-field"><span>Job description <span class="muted">(optional)</span></span>
+      <textarea id="paste-posting" rows="7" spellcheck="false"
+        placeholder="Paste the posting here if JobScraper can't read it from the site (for example when the site limits requests). Left empty, it's read from the site."></textarea>
+    </label>` : "";
   openModal(`
     <h2 id="modal-title">${title}</h2>
     ${body}
     <ul class="sample" id="plan-sample">${sampleList(choice ? plan.onlyNew : plan)}</ul>
+    ${paste}
     <div class="buttons">
       <button type="button" class="btn" data-act="close">Cancel</button>
       <button type="button" class="btn primary" data-act="run">Run</button>
@@ -777,6 +784,8 @@ async function startAi(request) {
 async function runAi() {
   const scope = $("#modal input[name=scope]:checked")?.value;
   if (scope) state.pendingRun = { ...state.pendingRun, onlyNew: scope === "new" };
+  const pasted = $("#paste-posting")?.value.trim();
+  state.pendingRun = { ...state.pendingRun, postingText: pasted || null };
   try {
     state.task = await api("api/ai/run", state.pendingRun);
   } catch (e) {
