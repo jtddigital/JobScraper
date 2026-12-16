@@ -5,23 +5,22 @@ resume with Claude, and tells your phone about the ones that match. Open it from
 
 ## Installing
 
-JobScraper's repository is private, and Home Assistant can't add private repositories to the app store, so it's installed
-as a **local app** and built on your Home Assistant machine:
+1. Add this repository to Home Assistant: open
+   [this link](https://my.home-assistant.io/redirect/supervisor_add_addon_repository/?repository_url=https%3A%2F%2Fgithub.com%2Fjtddigital%2FJobScraper) (it opens your Home Assistant), or go to **Settings › Apps › App store**, open the menu (⋮),
+   select **Repositories** and add `https://github.com/jtddigital/JobScraper`.
+2. Find **JobScraper** in the app store and select **Install**. Home Assistant downloads the ready-built image for your
+   machine (amd64 or aarch64, about 120 MB).
+3. Turn on **Show in sidebar**, then **Start**. Open **Jobs** in the sidebar.
 
-1. On your PC, run `python tools/ha/package.py` in the JobScraper folder. It creates `dist/ha-app/jobscraper/` (this
-   folder plus the source code).
-2. Copy that `jobscraper` folder into Home Assistant's **local apps** folder (`local_apps`, shown as `addons` in older
-   versions) with the **Samba share** or **Terminal & SSH** app. You should end up with
-   `local_apps/jobscraper/config.yaml`.
-3. In Home Assistant, go to **Settings › Apps › App store**, open the menu (⋮), select **Check for updates**, and find
-   **JobScraper** under **Local apps**. Select **Install**.
-4. **The first install builds the app on your machine and takes a while:** roughly 3-5 minutes on an Intel/AMD machine
-   and 10-20 minutes on a Raspberry Pi 4 or 5 (it downloads the .NET SDK, about 1 GB, and compiles JobScraper). Updates
-   rebuild it the same way.
-5. Turn on **Show in sidebar**, then **Start**. Open **Jobs** in the sidebar.
+New versions show up as updates in the app store.
 
-To update: copy the new `jobscraper` folder over the old one, select **Check for updates**, then **Update** (or
-**Rebuild** if the version number didn't change).
+### As a local app instead
+
+To run changes of your own, build it on your Home Assistant machine: run `python tools/ha/package.py` on your PC and copy
+`dist/ha-app/jobscraper/` into Home Assistant's `local_apps` folder (Samba share or Terminal & SSH), then select **Check
+for updates** in the app store and install it from **Local apps**. That copy has no `image`, so Home Assistant builds it:
+roughly 3-5 minutes on an Intel/AMD machine and 10-20 minutes on a Raspberry Pi 4 or 5 (it downloads the .NET SDK, about
+1 GB, and compiles JobScraper). Use **Rebuild** after copying in changes without a new version number.
 
 ## Your Anthropic API key
 

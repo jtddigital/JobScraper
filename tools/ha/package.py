@@ -1,5 +1,7 @@
 """Puts the Home Assistant app together: dist/ha-app/jobscraper/ = homeassistant/jobscraper/ plus a copy of src/JobScraper
-(without build output, your data, or your resume and context). Copy that folder into Home Assistant's local apps folder.
+(without build output, your data, or your resume and context). Copy that folder into Home Assistant's local apps folder:
+its config.yaml has no `image`, so Home Assistant builds it on the device instead of pulling the published image.
+(The publish workflow builds the images from this folder too.)
 
     python tools/ha/package.py [--zip]
 """
@@ -30,6 +32,12 @@ if os.path.exists(OUT):
     shutil.rmtree(OUT)
 shutil.copytree(APP, OUT)
 shutil.copytree(SRC, os.path.join(OUT, "src", "JobScraper"), ignore=skip)
+# A local app is built from this folder: drop the published image (and its comment) from config.yaml.
+config = os.path.join(OUT, "config.yaml")
+lines = open(config, encoding="utf-8").read().splitlines()
+keep = [l for l in lines if not l.startswith(("image:", "# Installed from the repository", "# .github/workflows/ha-publish.yml"))]
+open(config, "w", encoding="utf-8", newline="\n").write("\n".join(keep) + "\n")
+
 with open(os.path.join(OUT, ".dockerignore"), "w", newline="\n") as f:
     f.write("**/bin\n**/obj\n**/output\n")
 
