@@ -3,8 +3,10 @@
 GET  /site/jobs.json        a career site whose list grows by one job per request
 POST /v1/messages           the Claude Messages API: rates titles with fixed rules
 POST /api/webhook/<id>      a Home Assistant webhook: records each call (ids containing "fail" answer 500)
+GET  /v1/models              the Models API: keys containing "invalid" get a 401 (used by the Settings panel's key check)
 GET  /received              what the webhook received, and request counts
 """
+import hashlib
 import json
 import re
 import sys
@@ -14,7 +16,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 lock = threading.Lock()
 received = []
 dropped = set()
-calls = {"site": int(sys.argv[2]) if len(sys.argv) > 2 else 0, "claude": 0, "titles": 0}
+calls = {"site": int(sys.argv[2]) if len(sys.argv) > 2 else 0, "claude": 0, "titles": 0, "models": 0}
+seen_keys = {"messages": None, "models": None}  # sha256 of the last API key seen, never the key itself
 TITLES = ["Senior IT Systems Engineer", "Validation Manager", "Lab Technician", "Veeva Vault Administrator",
           "Clinical Data Manager", "Warehouse Associate", "IT Infrastructure Lead", "Quality Systems Specialist"]
 
@@ -54,7 +57,25 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(data)
 
+    def api_key(self):
+        # The SDK sends a key as x-api-key or (C# SDK 13.x, an explicit key) as Authorization: Bearer.
+        auth = self.headers.get("Authorization") or ""
+        return self.headers.get("x-api-key") or (auth[7:] if auth.startswith("Bearer ") else "")
+
+    def key_hash(self):
+        key = self.api_key()
+        return hashlib.sha256(key.encode()).hexdigest() if key else None
+
     def do_GET(self):
+        if self.path.startswith("/v1/models"):
+            with lock:
+                calls["models"] += 1
+                seen_keys["models"] = self.key_hash()
+            if "invalid" in (self.api_key() or "invalid"):
+                return self.send(401, {"type": "error", "error": {"type": "authentication_error", "message": "invalid x-api-key"}})
+            models = [{"type": "model", "id": m, "display_name": m, "created_at": "2026-11-01T00:00:00Z"}
+                      for m in ("claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5")]
+            return self.send(200, {"data": models, "has_more": False, "first_id": models[0]["id"], "last_id": models[-1]["id"]})
         if self.path.startswith("/site/jobs.json"):
             with lock:
                 calls["site"] += 1
@@ -70,7 +91,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.send(200, {"dropped": sorted(dropped)})
         if self.path == "/received":
             with lock:
-                return self.send(200, {"calls": dict(calls), "webhook": list(received)})
+                return self.send(200, {"calls": dict(calls), "webhook": list(received), "keys": dict(seen_keys)})
         self.send(404, {"error": "not found"})
 
     def do_POST(self):
@@ -84,6 +105,7 @@ class Handler(BaseHTTPRequestHandler):
             with lock:
                 calls["claude"] += 1
                 calls["titles"] += len(results)
+                seen_keys["messages"] = self.key_hash()
             return self.send(200, {
                 "id": "msg_test", "type": "message", "role": "assistant", "model": req.get("model"),
                 "content": [{"type": "text", "text": json.dumps({"results": results}), "citations": None}],

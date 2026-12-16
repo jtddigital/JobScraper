@@ -16,6 +16,7 @@
       <button type="button" id="btn-export" class="btn" title="Download jobs as a CSV file for Excel">Export</button>
       <button type="button" id="btn-automation" class="btn">Automation</button>
       <button type="button" id="btn-profile" class="btn" title="Your resume and context: upload, edit, version history">Resume &amp; context</button>
+      <button type="button" id="btn-settings" class="btn" title="Anthropic API key and AI models">Settings</button>
       <button type="button" id="btn-screen" class="btn">Screen new titles</button>
       <button type="button" id="btn-analyze" class="btn primary">Analyze shortlist</button>
     </div>
@@ -291,6 +292,57 @@
       </form>
       <h3 class="v-head">Sent by this automation</h3>
       <div id="wh-recent"></div>
+    </section>
+  </aside>
+
+  <aside id="settings" class="drawer profile" hidden aria-labelledby="settings-title" tabindex="-1">
+    <button type="button" class="close" data-act="close-settings" aria-label="Close">&times;</button>
+    <h2 id="settings-title">Settings</h2>
+    <p class="sub">The AI features (title screening and job analysis) use the Claude API with your Anthropic API key.</p>
+
+    <section class="auto-card">
+      <h3>Anthropic API key</h3>
+      <div id="key-prompt" class="callout warn" hidden></div>
+      <p id="key-status" class="key-status"></p>
+      <form id="key-form" autocomplete="off" novalidate>
+        <label class="field"><span id="key-label">API key</span>
+          <input type="password" id="key-input" autocomplete="off" spellcheck="false" placeholder="sk-ant-…">
+        </label>
+        <p class="muted small">Create one in the Claude Console under <b>API keys</b>. It's kept in JobScraper's data and never shown
+          again here, only its last 4 characters.</p>
+        <div class="ctx-bar">
+          <span id="key-result" class="ctx-status" aria-live="polite"></span>
+          <span class="spacer"></span>
+          <button type="button" class="btn" id="key-check">Check key</button>
+          <button type="button" class="btn danger" id="key-remove" hidden>Remove</button>
+          <button type="submit" class="btn primary" id="key-save">Save key</button>
+        </div>
+      </form>
+      <p class="muted small" id="key-order"></p>
+    </section>
+
+    <section class="auto-card">
+      <form id="ai-form" novalidate>
+        <h3>AI models</h3>
+        <p class="muted small">Which Claude models the AI features use, and how much they think. Higher effort costs more.</p>
+        <datalist id="model-list"></datalist>
+        <div class="crit">
+          <span class="crit-name">Titles</span>
+          <label class="crit-field"><span>model</span><input type="text" id="ai-title-model" list="model-list" autocomplete="off" spellcheck="false"></label>
+          <label class="crit-field"><span>effort</span><select id="ai-title-effort"></select></label>
+          <span class="crit-name">Analysis</span>
+          <label class="crit-field"><span>model</span><input type="text" id="ai-model" list="model-list" autocomplete="off" spellcheck="false"></label>
+          <label class="crit-field"><span>effort</span><select id="ai-effort"></select></label>
+          <span class="crit-name">Automatic screening</span>
+          <div class="crit-wide"><label class="inline-check">stop for the day after $ <input type="number" id="ai-limit" min="0" max="1000" step="0.05"></label></div>
+        </div>
+        <div class="ctx-bar">
+          <span id="ai-state" class="ctx-status"></span>
+          <span class="spacer"></span>
+          <button type="button" class="btn ghost" id="ai-defaults">Use the defaults</button>
+          <button type="submit" class="btn primary" id="ai-save" disabled>Save</button>
+        </div>
+      </form>
     </section>
   </aside>
 

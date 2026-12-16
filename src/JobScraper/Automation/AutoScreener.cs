@@ -14,7 +14,7 @@ public sealed class AutoScreener(
     AiRunner runner,
     JobEvents events,
     IServiceProvider services,
-    IOptions<AiOptions> aiOptions,
+    AiSettings aiSettings,
     ILogger<AutoScreener> logger) : BackgroundService
 {
     /// <summary>How long to wait after new jobs arrive, so the rest of a polling burst can join the same run.</summary>
@@ -107,7 +107,7 @@ public sealed class AutoScreener(
 
     private async Task RunOnceAsync(CancellationToken ct)
     {
-        var o = aiOptions.Value;
+        var o = aiSettings.Current;
         AiSession s;
         try
         {
@@ -146,7 +146,7 @@ public sealed class AutoScreener(
         if (spent + (plan.Estimate.HighUsd ?? 0) > o.AutoScreenDailyLimitUsd)
         {
             SetPaused($"Paused for today: screening {plan.Titles.Count:N0} more titles could pass the ${o.AutoScreenDailyLimitUsd:0.00} daily limit " +
-                      "(Ai:AutoScreenDailyLimitUsd in appsettings.json). It continues tomorrow, or use Screen new titles.");
+                      "(Settings). It continues tomorrow, or use Screen new titles.");
             return;
         }
 
@@ -199,7 +199,7 @@ public sealed class AutoScreener(
             {
                 running = _running, runningTitles = _running ? _runningTitles : 0, lastRunUtc = _lastRunUtc, lastTitles = _lastTitles,
                 lastCostUsd = _lastCostUsd, todayTitles = _todayTitles, todayCostUsd = _todayCostUsd,
-                dailyLimitUsd = aiOptions.Value.AutoScreenDailyLimitUsd, paused = _paused, lastError = _lastError, retryAfterUtc = _retryAfterUtc,
+                dailyLimitUsd = aiSettings.Current.AutoScreenDailyLimitUsd, paused = _paused, lastError = _lastError, retryAfterUtc = _retryAfterUtc,
             };
         }
     }

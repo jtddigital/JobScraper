@@ -105,6 +105,8 @@ static void AddServices(IServiceCollection services, IConfiguration config, IHos
     services.AddSingleton<JobExport>();
     services.AddSingleton<PostingFetcher>();
     services.AddSingleton<ProfileFiles>();
+    services.AddSingleton<AiSettings>();
+    services.AddSingleton<AnthropicCredentials>();
     services.AddTransient<JobAi>();
     services.AddSingleton<AiRunner>();
     services.AddSingleton<JobEvents>();

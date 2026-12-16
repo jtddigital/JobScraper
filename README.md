@@ -67,8 +67,8 @@ the database.
 has never been screened, with Claude Haiku, as *Screen new titles* does. A burst of sites shares one run. It only does
 titles never screened: after you change your resume or context it doesn't redo the rest (*Screen new titles* offers
 that). Cost is about $0.03 per 1,000 titles. It's one switch for everything, and two limits keep it in check:
-* `Ai:AutoScreenDailyLimitUsd` (default $0.50) pauses it for the rest of the day.
-* `Ai:AutoScreenMaxTitles` (default 2,000) caps one run.
+* a daily limit (default $0.50, under *Settings*) pauses it for the rest of the day;
+* `Ai:AutoScreenMaxTitles` in `appsettings.json` (default 2,000) caps one run.
 
 It waits while a run you started from the page is going. If its first request fails (for example, a lapsed
 `ant auth login`), it waits 30 minutes before trying again, and the *Automation* panel says why.
@@ -331,8 +331,13 @@ Paging stops on an empty page, a page with nothing new (so a site that ignores t
 The [web UI](#web-ui) has buttons for these; the same runs are available as two commands. Both use the Claude API, and
 the scraper keeps running meanwhile.
 
-1. **Sign in once:** `ant auth login` (Anthropic's CLI; a Claude Console account), or set the `ANTHROPIC_API_KEY`
-   environment variable.
+1. **Give JobScraper an Anthropic API key:** under *Settings* in the header, paste a key from the Claude Console (*API
+   keys*) and select *Save key*; *Check key* verifies it with a free call (it lists the models the key can use; nothing is
+   billed). The page never shows the saved key again, only its last 4 characters, and it's never written to logs or
+   exports. On this PC you can instead sign in once with `ant auth login` (Anthropic's CLI) or set `ANTHROPIC_API_KEY`.
+   The key is taken from, in this order: the one saved in *Settings*, the Home Assistant app's option, `ANTHROPIC_API_KEY`,
+   then your `ant auth login` sign-in; the panel shows which one is in use. A new key is used by the next request, without
+   a restart.
 2. **Add your files** in the [web UI](#web-ui) under *Resume & context* (upload your resume; write your context in
    the page), or put them in `src/JobScraper/ai/` yourself. They're git-ignored and sent to Claude with each request.
    - `resume.pdf` (or `.docx`, `.md`, `.txt`)
@@ -363,8 +368,9 @@ Notes:
   jobs without results. Results stay cached per version, so going back to an earlier version reuses its results
   rather than paying again. Earlier versions are kept in `ai/history/` (`Ai:HistoryPath` in `appsettings.json`).
 * Cost: `--dry-run` estimates it. Title screening uses `claude-haiku-5-5` (all ~23,000 distinct titles is about $0.50)
-  and analysis uses `claude-opus-5-5` (a few cents a job). Both are set in the `Ai` section of `appsettings.json`
-  (`TitleModel`, `Model`), or for one run with e.g. `--Ai:TitleModel=claude-opus-5-5` (roughly $13-22 for all titles).
+  and analysis uses `claude-opus-5-5` (a few cents a job). Change the models, their effort and the automatic screening
+  limit under *Settings* (the defaults come from the `Ai` section of `appsettings.json`), or for one run with e.g.
+  `--Ai:TitleModel=claude-opus-5-5` (roughly $13-22 for all titles).
   Your resume and context are prompt-cached, so each extra request pays mostly for its own titles or posting.
 * For analysis on Opus (and Sonnet) the server-side refusal fallback is on: if a safety classifier declines a request,
   Claude retries it with its recommended fallback model. Haiku has no such fallback; a declined title batch is reported,

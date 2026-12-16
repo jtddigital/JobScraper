@@ -453,6 +453,103 @@ def cmd_export(scratch):
     check(r.returncode == 1 and "Starred" in r.stderr, "CLI export of an unknown view lists the saved ones")
 
 
+def cmd_settings(scratch):
+    """The Settings panel with dummy keys: precedence, write-only, the free key check, AI model choices, no leaks."""
+    import hashlib
+    sha = lambda k: hashlib.sha256(k.encode()).hexdigest()
+    app = app_dir(scratch)
+    out = os.path.join(app, "output")
+    for name in os.listdir(out):
+        if os.path.isfile(os.path.join(out, name)):
+            os.remove(os.path.join(out, name))
+    options = os.path.join(scratch, "ha-options.json")
+    if os.path.exists(options):
+        os.remove(options)
+    env_key = "test-key-not-real"
+    key1, key2, bad, ha_key = "sk-ant-test-dummy-key-0001xyz9", "sk-ant-test-dummy-key-0002abcd", "sk-ant-invalid-dummy-key-0000", "sk-ant-test-dummy-ha-key-7777"
+    responses = []
+
+    def call(path, body=None):
+        st, r = http(path, body)
+        responses.append(json.dumps(r) if not isinstance(r, bytes) else r.decode("utf-8", "replace"))
+        return st, r
+
+    def screen():
+        st, r = call("/api/ai/run", {"kind": "titles", "redo": True})
+        if st != 200:
+            return None
+        wait_for(lambda: http("/api/ai/task")[1].get("state") in ("done", "failed", "cancelled"), 60, "title run finished")
+        return http("/received", base=FAKE)[1]["keys"]["messages"]
+
+    fakes = start_fakes()
+    p = start_app(scratch, sites="testsites", extra_args=[f"--HomeAssistant:OptionsFile={options}"])
+    try:
+        wait_for(lambda: http("/api/stats")[1].get("total", 0) >= 3, 60, "jobs to screen")
+        st, s = call("/api/settings")
+        check(st == 200 and s["apiKey"]["source"] == "environment" and not s["apiKey"]["saved"], f"without a saved key: {s['apiKey']['source']}")
+        check(not s["homeAssistant"], "not in the Home Assistant app")
+
+        st, r = call("/api/settings/api-key", {"key": "not-a-key"})
+        check(st == 400 and "not-a-key" not in json.dumps(r), f"a malformed key is refused without echoing it ({st})")
+        st, s = call("/api/settings/api-key", {"key": key1})
+        k = s["apiKey"]
+        check(st == 200 and k["saved"] and k["last4"] == "xyz9" and k["source"] == "settings", f"saved: ...{k.get('last4')}, source {k.get('source')}")
+
+        st, r = call("/api/settings/api-key/check", {})
+        keys = http("/received", base=FAKE)[1]["keys"]
+        check(st == 200 and r["ok"] and r["models"] == 3 and keys["models"] == sha(key1), f"check (free, Models API) with the saved key: {r.get('message')}")
+        st, r = call("/api/settings/api-key/check", {"key": bad})
+        check(st == 200 and not r["ok"] and "rejected" in r["message"], f"a rejected key: {r.get('message')}")
+        calls_before = http("/received", base=FAKE)[1]["calls"]["claude"]
+        check(calls_before == 0, "checking a key sends no Messages request")
+
+        check(screen() == sha(key1), "the AI request used the saved key")
+        call("/api/settings/api-key", {"key": key2})
+        check(screen() == sha(key2), "a replaced key is used by the next request, without a restart")
+
+        json.dump({"anthropic_api_key": ha_key, "log_level": "info"}, open(options, "w"))
+        st, s = call("/api/settings")
+        check(s["apiKey"]["source"] == "settings" and s["apiKey"]["homeAssistantOption"], "a saved key wins over the Home Assistant option")
+        st, s = call("/api/settings/api-key/remove", {})
+        check(not s["apiKey"]["saved"] and s["apiKey"]["source"] == "homeassistant", f"after removing: {s['apiKey']['source']}")
+        check(screen() == sha(ha_key), "the Home Assistant option's key is used next")
+        os.remove(options)
+        st, s = call("/api/settings")
+        check(s["apiKey"]["source"] == "environment", "then the environment variable")
+        check(screen() == sha(env_key), "the environment's key is used last")
+
+        # AI models
+        st, s = call("/api/settings/ai", {"titleModel": "claude-sonnet-5-5", "titleEffort": "medium", "model": "claude-opus-5-5",
+                                          "analysisEffort": "high", "autoScreenDailyLimitUsd": 1.25})
+        check(st == 200 and s["ai"]["titleModel"] == "claude-sonnet-5-5" and s["ai"]["autoScreenDailyLimitUsd"] == 1.25, "AI settings saved")
+        st, plan = call("/api/ai/plan", {"kind": "titles", "redo": True})
+        check(plan.get("model") == "claude-sonnet-5-5" and plan.get("effort") == "medium", f"the next run uses them: {plan.get('model')} / {plan.get('effort')}")
+        st, auto = call("/api/automation")
+        check(auto["screening"]["dailyLimitUsd"] == 1.25, "the daily limit applies to automatic screening")
+        st, r = call("/api/settings/ai", {"titleModel": "gpt-4"})
+        check(st == 400, "a model that isn't Claude is refused")
+        st, s = call("/api/settings/ai", {"titleModel": s["defaults"]["titleModel"], "titleEffort": s["defaults"]["titleEffort"],
+                                          "model": s["defaults"]["model"], "analysisEffort": s["defaults"]["analysisEffort"],
+                                          "autoScreenDailyLimitUsd": s["defaults"]["autoScreenDailyLimitUsd"]})
+        check(s["ai"] == s["defaults"], "back to the defaults")
+
+        # The key never leaves: not in any response, the log, or exports.
+        st, _ = call("/api/export/settings", {"enabled": True})
+        with urllib.request.urlopen(BASE + "/api/export?spec=" + urllib.request.quote(json.dumps({"source": "all"})), timeout=60) as r:
+            responses.append(r.read().decode("utf-8", "replace"))
+        for page in ["/", "/app.js", "/api/scraper", "/api/stats", "/api/automation", "/api/ai/profile", "/api/ai/task"]:
+            st, body = http(page)
+            responses.append(body.decode("utf-8", "replace") if isinstance(body, bytes) else json.dumps(body))
+    finally:
+        stop(p)
+        stop(fakes)
+    log = open(os.path.join(scratch, "app.log"), encoding="utf-8", errors="replace").read()
+    csv_text = open(os.path.join(out, "jobs.csv"), encoding="utf-8-sig").read() if os.path.exists(os.path.join(out, "jobs.csv")) else ""
+    for key in (key1, key2, ha_key, bad):
+        check(all(key not in r for r in responses), f"key ...{key[-4:]} in no API response")
+        check(key not in log and key not in csv_text, f"key ...{key[-4:]} not in the log or jobs.csv")
+
+
 if __name__ == "__main__":
     what, scratch = sys.argv[1], os.path.abspath(sys.argv[2])
     os.makedirs(scratch, exist_ok=True)
@@ -464,5 +561,7 @@ if __name__ == "__main__":
         cmd_flow(scratch)
     elif what == "export":
         cmd_export(scratch)
+    elif what == "settings":
+        cmd_settings(scratch)
     print("FAILED: " + "; ".join(failures) if failures else "all checks passed")
     sys.exit(1 if failures else 0)
