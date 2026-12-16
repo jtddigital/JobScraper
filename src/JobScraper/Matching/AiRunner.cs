@@ -188,9 +188,12 @@ public sealed class AiRunner(IServiceProvider services, AiSettings aiSettings, I
         {
             try
             {
-                var posting = string.IsNullOrWhiteSpace(pastedPosting)
-                    ? await fetcher.FetchAsync(templates.GetValueOrDefault(job.Site), job, s.Options.MaxPostingChars, token)
-                    : PostingFetcher.Pasted(pastedPosting, s.Options.MaxPostingChars);
+                // The description you pasted or edited, else the one saved for this job, else read from the site.
+                var posting = !string.IsNullOrWhiteSpace(pastedPosting) ? PostingFetcher.Pasted(pastedPosting, s.Options.MaxPostingChars)
+                    : s.Results.GetDescription(job.Key) is { } saved ? new PostingText(saved.Markdown, saved.Source.Length > 0 ? saved.Source : "saved", null)
+                    : await fetcher.FetchAsync(templates.GetValueOrDefault(job.Site), job, s.Options.MaxPostingChars, token);
+                if (posting.Text is { Length: > 0 } keep && (posting.Problem is null || posting.Source == "pasted"))
+                    s.Results.SaveDescription(job.Key, keep, posting.Source); // what was analyzed, for next time
                 if (posting.RateLimited)
                 {
                     // Analyzing from the title alone would cost as much and say little: leave it for a later run.
@@ -263,6 +266,26 @@ public sealed class AiRunner(IServiceProvider services, AiSettings aiSettings, I
         var usage = ai.Usage.Describe();
         progress.Log(usage);
         return new AiRunResult(done, failed, false, cancelled, usage, ai.Usage.TotalCost(), applyError);
+    }
+
+    /// <summary>
+    /// A job's description as Markdown, for the Analyze dialog: the one saved for it, or (when there's none, or
+    /// <paramref name="refresh"/>) read from the site now and saved. No AI calls.
+    /// </summary>
+    public async Task<(PostingText Posting, string? SavedUtc)> DescriptionAsync(string jobKey, bool refresh, CancellationToken ct)
+    {
+        var results = new AiResults(db);
+        if (!refresh && results.GetDescription(jobKey) is { } saved)
+            return (new PostingText(saved.Markdown, saved.Source, null), saved.SavedUtc);
+        using var c = db.Open();
+        using var cmd = JobDb.Command(c, "SELECT site, job_id, title, company, location, department, url FROM jobs WHERE job_key = $k ORDER BY id LIMIT 1",
+            null, ("$k", jobKey));
+        using var r = cmd.ExecuteReader();
+        if (!r.Read()) return (new PostingText(null, "", "that job isn't in the list"), null);
+        var job = new AiJob(r.GetString(0), JobDb.Str(r, 1), r.GetString(2), JobDb.Str(r, 3), JobDb.Str(r, 4), JobDb.Str(r, 5), JobDb.Str(r, 6));
+        var posting = await fetcher.FetchAsync(Templates().GetValueOrDefault(job.Site), job, aiSettings.Current.MaxPostingChars, ct);
+        if (posting.Text is { Length: > 0 } text && !posting.RateLimited) results.SaveDescription(jobKey, text, posting.Source);
+        return (posting, null); // read just now (savedUtc is only for a copy saved earlier)
     }
 
     /// <summary>Fetches the posting text of each planned job and reports what it got (no AI calls).</summary>

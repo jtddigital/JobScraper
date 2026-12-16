@@ -151,6 +151,9 @@ public sealed class JobDb
         using (var r = info.ExecuteReader())
             while (r.Read()) columns.Add(r.GetString(1));
         if (!columns.Contains("status")) Exec(c, "ALTER TABLE jobs ADD COLUMN status TEXT; ALTER TABLE jobs ADD COLUMN status_utc TEXT;", tx);
+        if (!columns.Contains("description"))
+            Exec(c, "ALTER TABLE jobs ADD COLUMN description TEXT; ALTER TABLE jobs ADD COLUMN description_source TEXT; " +
+                    "ALTER TABLE jobs ADD COLUMN description_utc TEXT;", tx);
         if (!columns.Contains("salary_estimate"))
         {
             Exec(c, "ALTER TABLE jobs ADD COLUMN salary_estimate INTEGER", tx);
