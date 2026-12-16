@@ -25,7 +25,8 @@ depend on the page being open, and stopping JobScraper stops both. In the page y
   * status: what you marked (below), or hide the jobs you're not interested in.
 
   The search box above the table searches every column. Filtered columns are underlined, and filters and sorting are
-  remembered. The table, the export and the automations all use the same conditions, matched the same way.
+  remembered. Every change re-reads all the column filters, so clearing them by hand is the same as *Reset filters*, and
+  the line under the table says in words what's filtering ("Filtering: title match High/Medium · posted ≤ 7 days"). The table, the export and the automations all use the same conditions, matched the same way.
 * **Save views.** *Save view…* next to the search box names the table's filters and sorting (all its columns); pick a saved view from the
   list to get it back, or use it in the export and as the starting point of an automation.
 * **Export to Excel.** *Export* in the header downloads a CSV of the table as it is now (all its filters and sort, every

@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.0.4
+
+- The table's filter is rebuilt from the visible column filters on every change, so clearing them by hand is the same as
+  Reset filters: nothing set earlier (a saved view, a header shortcut) can keep filtering unseen.
+- Under the table, "Filtering: …" says in words what the filter keeps.
+- With a star or Status filter on, starring or marking a job refreshes the list right away.
+
 ## 1.0.3
 
 - Analyze this job: paste the job description into the dialog to analyze from it instead of reading the site.
