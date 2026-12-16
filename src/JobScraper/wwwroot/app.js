@@ -774,6 +774,12 @@ $("#modal").addEventListener("click", async (e) => {
   if (act === "run") runAi();
   if (act === "view-save-confirm") saveView();
   if (act === "view-delete-confirm") deleteView(Number(el.dataset.id));
+  if (act === "auto-del-confirm") {
+    const id = Number(el.dataset.id);
+    closeModal();
+    if (auto.editing === id) closeEditor();
+    automationCall(`api/automations/${id}/delete`, {}, "Automation deleted.");
+  }
   if (act === "stop") {
     try { await api("/api/ai/cancel", {}); toast("Stopping after the requests in flight…"); } catch (err) { toast(err.message, true); }
   }
@@ -1293,11 +1299,11 @@ $("#profile [role=tablist]").addEventListener("keydown", (e) => {
 
 // ---------- automation: screening and notifications for new jobs ----------
 
-const auto = { data: null, formBase: null };
+const auto = { data: null, editing: null, formBase: null, notifyActions: null };
 
 async function loadAutomation() {
   try {
-    auto.data = await api("/api/automation");
+    auto.data = await api("api/automation");
   } catch {
     return;
   }
@@ -1310,6 +1316,7 @@ function openAutomation() {
   $("#automation").hidden = false;
   syncScrim();
   loadAutomation();
+  loadViews();
   $("#automation").focus();
 }
 
@@ -1323,24 +1330,29 @@ function syncScrim() {
 }
 
 const dollars = (n) => (n == null ? "" : n < 0.01 ? "under $0.01" : `$${n.toFixed(2)}`);
+const SERVICE_NAMES = { homeassistant: "Home Assistant", hass: "Home Assistant (this instance)", ntfy: "ntfy", pushcut: "Pushcut",
+  pushover: "Pushover", ifttt: "IFTTT", webhook: "Webhook" };
 
-function renderAutomation(resetForm = false) {
+function renderAutomation() {
   const d = auto.data;
   if (!d) return;
-  const s = d.settings, a = d.autoScreen, w = d.webhook;
+  const a = d.screening;
+  const list = d.automations;
+  const anyOn = list.some((x) => x.automation.enabled);
   const button = $("#btn-automation");
-  button.classList.toggle("on", s.autoScreen || s.webhook.enabled);
+  button.classList.toggle("on", d.autoScreen || anyOn);
   button.classList.toggle("busy", a.running);
-  button.title = [s.autoScreen ? "New titles are screened automatically" : "", s.webhook.enabled ? "Notifications about new jobs are on" : ""]
+  button.title = [d.autoScreen ? "New titles are screened automatically" : "",
+    anyOn ? `${list.filter((x) => x.automation.enabled).length} automation(s) send notifications` : ""]
     .filter(Boolean).join(". ") || "Screen new titles automatically, send notifications about new jobs";
   $("#wh-max").textContent = d.maxSingle;
 
   // Automatic screening
-  $("#auto-screen").checked = s.autoScreen;
+  $("#auto-screen").checked = d.autoScreen;
   const status = $("#auto-status");
   const waiting = state.stats?.matches?.Unscreened ?? 0;
   let text, warn = false;
-  if (!s.autoScreen) {
+  if (!d.autoScreen) {
     text = waiting ? `Off. ${fmt(waiting)} job${waiting === 1 ? " is" : "s are"} waiting for their titles to be screened.` : "Off.";
   } else if (a.running) {
     text = `Screening ${fmt(a.runningTitles)} new title${a.runningTitles === 1 ? "" : "s"} now…`;
@@ -1356,16 +1368,83 @@ function renderAutomation(resetForm = false) {
   status.textContent = text;
   status.classList.toggle("warn", warn);
 
-  // Notifications
-  if (resetForm || !auto.formBase || !webhookDirty()) fillWebhookForm(s.webhook);
-  $("#wh-recent").innerHTML = w.recent.length ? `<ul class="versions">${w.recent.map((r) => `
+  // The list
+  $("#auto-list").innerHTML = list.length ? list.map(({ automation: x, status: st }) => {
+    const c = x.criteria;
+    const what = !c.matches.length ? "every new job" : c.matches.join(", ");
+    const health = !x.enabled ? "Off" : st?.failing ? `<span class="error">Not working: ${esc(st.lastError)}</span>`
+      : `On${st?.lastSentUtc ? `, last sent ${esc(ago(st.lastSentUtc))}` : ""}`;
+    return `<li class="auto-item${x.enabled ? "" : " off"}" data-id="${x.id}">
+      <label class="switch" title="${x.enabled ? "Turn off" : "Turn on"}"><input type="checkbox" data-act="auto-enable"${x.enabled ? " checked" : ""} role="switch"><span class="slider" aria-hidden="true"></span><span class="sr">${esc(x.name)} on</span></label>
+      <div class="auto-main">
+        <div><b>${esc(x.name)}</b> <span class="muted">· ${esc(SERVICE_NAMES[x.service] ?? x.service)}</span></div>
+        <div class="muted small">${esc(what)}${criteriaSummary(c)} · ${fmt(st?.sentTotal ?? 0)} sent · ${health}</div>
+      </div>
+      <div class="v-actions">
+        <button type="button" class="btn sm" data-act="auto-edit">Edit</button>
+        <button type="button" class="btn ghost sm" data-act="auto-dup">Duplicate</button>
+        <button type="button" class="btn ghost sm danger" data-act="auto-del">Delete</button>
+      </div>
+    </li>`;
+  }).join("") : `<li class="muted">No automations yet. Add one to get notifications about new jobs.</li>`;
+
+  // The open editor keeps what you typed; its status and history follow the saved automation.
+  if (auto.editing != null && !$("#auto-editor").hidden) {
+    const saved = list.find((x) => x.automation.id === auto.editing);
+    if (saved && !webhookDirty()) fillWebhookForm(saved.automation);
+    updateWebhookState();
+  }
+}
+
+function criteriaSummary(c) {
+  const parts = [];
+  if (c.title) parts.push(`title ${c.title}`);
+  if (c.titleNot) parts.push(`not ${c.titleNot}`);
+  if (c.company) parts.push(c.company);
+  if (c.location) parts.push(c.location);
+  if (c.postedWithin != null) parts.push(`posted ≤ ${c.postedWithin}d`);
+  if (c.starred === "yes") parts.push("starred");
+  if (c.minResumeFit != null) parts.push(`resume ≥ ${c.minResumeFit}`);
+  if (c.minContextFit != null) parts.push(`context ≥ ${c.minContextFit}`);
+  return parts.length ? ", " + parts.join(", ") : "";
+}
+
+function savedAutomation(id) {
+  return auto.data?.automations.find((x) => x.automation.id === id);
+}
+
+function openEditor(automation) {
+  auto.editing = automation?.id ?? null;
+  $("#auto-list-card").hidden = true;
+  $("#auto-editor").hidden = false;
+  $("#wh-result").hidden = true;
+  $("#wh-help").hidden = true;
+  const blank = { id: 0, name: "", enabled: false, service: "homeassistant", url: "", token: "", userKey: "", notifyAction: "",
+    criteria: { ...DEFAULT_FILTER, matches: ["High", "Medium"] }, summary: false, sinceUtc: null, viewId: null };
+  fillWebhookForm(automation ?? blank);
+  $("#wh-head").textContent = automation ? `Edit “${automation.name}”` : "New automation";
+  loadHistory();
+  $("#wh-name").focus();
+}
+
+function closeEditor() {
+  auto.editing = null;
+  $("#auto-editor").hidden = true;
+  $("#auto-list-card").hidden = false;
+}
+
+async function loadHistory() {
+  const box = $("#wh-recent");
+  if (!auto.editing) { box.innerHTML = `<p class="muted">Nothing sent yet.</p>`; return; }
+  let rows;
+  try { rows = await api(`api/automations/${auto.editing}/history`); } catch { return; }
+  box.innerHTML = rows.length ? `<ul class="versions">${rows.map((r) => `
     <li class="version">
       <div class="v-main">
         <div>${r.match ? `<span class="badge ${matchClass(r.match)}">${esc(r.match)}</span> ` : ""}<b>${esc(r.title)}</b></div>
         <div class="muted">${esc(r.company)} · ${esc(ago(r.at))}${r.ok ? "" : ` · <span class="error">not sent: ${esc(r.error)}</span>`}</div>
       </div>
     </li>`).join("")}</ul>` : `<p class="muted">Nothing sent yet.</p>`;
-  updateWebhookState();
 }
 
 // What each notification service needs, and how to set it up.
@@ -1374,6 +1453,7 @@ const SERVICES = {
     url: "Webhook URL", placeholder: "http://homeassistant.local:8123/api/webhook/…",
     hint: "The URL of a Webhook trigger in a Home Assistant automation.",
   },
+  hass: { url: null, action: true, hint: "Calls one of this Home Assistant's notify actions directly; no automation needed in Home Assistant." },
   ntfy: {
     url: "Topic URL", placeholder: "https://ntfy.sh/your-secret-topic", token: "Access token (optional)",
     hint: "The ntfy server and topic your phone subscribes to.",
@@ -1399,11 +1479,28 @@ function applyService() {
     $("#wh-url-label").textContent = s.url;
     $("#wh-url").placeholder = s.placeholder;
   }
+  $("#wh-action-field").hidden = !s.action;
+  if (s.action) loadNotifyActions();
   $("#wh-user-field").hidden = !s.user;
   $("#wh-token-field").hidden = !s.token;
   if (s.token) $("#wh-token-label").textContent = s.token;
   $("#wh-hint").textContent = s.hint;
   if (!$("#wh-help").hidden) $("#wh-help").innerHTML = helpHtml(id);
+}
+
+// Home Assistant's notify actions (only in the Home Assistant app).
+async function loadNotifyActions() {
+  const sel = $("#wh-action");
+  const want = sel.dataset.value ?? sel.value;
+  if (!auto.notifyActions) {
+    try { auto.notifyActions = await api("api/ha/notify-actions"); } catch (e) { auto.notifyActions = { error: e.message, actions: [] }; }
+  }
+  const a = auto.notifyActions;
+  sel.innerHTML = (a.actions?.length ? "" : `<option value="">${esc(a.error || "No notify actions found")}</option>`) +
+    (a.actions ?? []).map((x) => `<option value="${esc(x.id)}">${esc(x.name)}${x.name !== x.id ? ` (${esc(x.id)})` : ""}</option>`).join("");
+  if (want && ![...sel.options].some((o) => o.value === want)) sel.add(new Option(want, want));
+  sel.value = want || sel.options[0]?.value || "";
+  updateWebhookState();
 }
 
 function helpHtml(id) {
@@ -1417,14 +1514,21 @@ function helpHtml(id) {
         "Add an action that sends a notification, or open the automation's menu, choose <b>Edit in YAML</b> and paste this, with your phone's notify action:",
       ]) + `<pre class="doc" id="wh-yaml">${esc(haYaml(url))}</pre>
         <p class="small"><button type="button" class="btn sm" data-act="wh-copy">Copy</button>
-        <span class="muted"><code>mode: queued</code> makes sure several jobs at once each get their own notification.</span></p>`;
+        <span class="muted">The notification's title is the automation's name (<code>trigger.json.automation</code>), then the job line and details.
+        <code>mode: queued</code> makes sure several jobs at once each get their own notification. One Home Assistant automation can serve
+        all your JobScraper automations.</span></p>`;
+    case "hass":
+      return steps([
+        "Pick the notify action for your phone (from the Home Assistant Companion app: <code>notify.mobile_app_…</code>), or any other notify action.",
+        "Use <b>Send a test</b>. The notification's title is this automation's name; tapping it opens the posting.",
+      ]);
     case "ntfy":
       return steps([
         "Install the ntfy app (Android or iPhone) and subscribe to a topic. Anyone who knows a topic's name on ntfy.sh can read it, so use a name that's hard to guess, " +
           `like <code>${suggestedTopic}</code> <button type="button" class="link inline" data-act="ntfy-topic">use it</button>.`,
         "Enter the topic's address above: <code>https://ntfy.sh/</code> followed by the topic name, or your own ntfy server's address.",
         "For a topic that needs a login, create an access token (in the ntfy web app under <b>Account</b>, or <code>ntfy token add</code>) and enter it.",
-        "Use <b>Send a test</b>. Tapping a notification opens the posting.",
+        "Use <b>Send a test</b>. The notification's title is the automation's name; tapping it opens the posting.",
       ]);
     case "pushcut":
       return steps([
@@ -1441,36 +1545,46 @@ function helpHtml(id) {
     case "ifttt":
       return steps([
         "In IFTTT, create an applet. <b>If This</b>: <b>Webhooks › Receive a web request</b>, with an event name such as <code>job_found</code>.",
-        "<b>Then That</b>: <b>Notifications › Send a rich notification from the IFTTT app</b>, with Title <code>{{Value1}}</code>, Message <code>{{Value2}}</code> and Link URL <code>{{Value3}}</code>.",
+        "<b>Then That</b>: <b>Notifications › Send a rich notification from the IFTTT app</b>, with Title <code>{{Value1}}</code> (the automation's name), Message <code>{{Value2}}</code> (the job) and Link URL <code>{{Value3}}</code>.",
         "Open <b>ifttt.com/maker_webhooks</b> and select <b>Documentation</b> to see your key. Enter <code>https://maker.ifttt.com/trigger/job_found/with/key/</code> followed by the key above.",
         "Use <b>Send a test</b>. IFTTT's free plan limits how many applets you can have.",
       ]);
     default:
       return steps([
-        "JobScraper POSTs JSON to the address: <code>title</code>, <code>message</code> and <code>url</code> ready for a notification, plus <code>event</code>, <code>count</code>, <code>job</code> (the best match) and <code>jobs</code> (all of them, with every column).",
+        "JobScraper POSTs JSON to the address: <code>title</code>, <code>message</code> and <code>url</code> ready for a notification, <code>automation</code> (this automation's name) and <code>automationId</code>, plus <code>event</code>, <code>count</code>, <code>job</code> (the best match) and <code>jobs</code> (all of them, with every column).",
         "Any 2xx answer counts as delivered; other answers are retried later.",
       ]);
   }
 }
 
+// datetime-local works in local time; the server keeps UTC.
+const toLocalInput = (iso) => {
+  if (!iso) return "";
+  const d = new Date(iso);
+  return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+};
+const fromLocalInput = (v) => (v ? new Date(v).toISOString() : null);
+
 function readWebhookForm() {
+  const criteria = readFilterEditor("wh-filter");
+  const every = $("input[name=wh-scope]:checked")?.value === "every";
+  criteria.matches = every ? [] : $$("#wh-matches input:checked").map((c) => c.value);
+  const service = $("#wh-service").value;
   return {
+    id: auto.editing ?? 0,
+    name: $("#wh-name").value.trim(),
     enabled: $("#wh-enabled").checked,
-    service: $("#wh-service").value,
+    service,
     url: $("#wh-url").value.trim(),
     token: $("#wh-token").value.trim(),
     userKey: $("#wh-user").value.trim(),
-    everyNewJob: $("input[name=wh-scope]:checked")?.value === "every",
-    matches: $$("#wh-matches input:checked").map((c) => c.value),
+    notifyAction: service === "hass" ? $("#wh-action").value : (auto.formAction ?? ""),
+    criteria,
+    everyNewJob: every,
     summary: $("input[name=wh-mode]:checked")?.value === "summary",
-    filter: {
-      title: $("#wh-title").value.trim(), titleExclude: $("#wh-title-x").value.trim(),
-      company: $("#wh-company").value.trim(), companyExclude: $("#wh-company-x").value.trim(),
-      location: $("#wh-location").value.trim(), locationExclude: $("#wh-location-x").value.trim(),
-      postedWithinDays: numberOrNull($("#wh-posted").value), includeUndated: $("#wh-undated").checked,
-      starred: $("#wh-starred").value,
-      minResumeFit: numberOrNull($("#wh-rfit").value), minContextFit: numberOrNull($("#wh-cfit").value),
-    },
+    // Unchanged start time: send it as saved (the field only shows minutes), so the server can tell it wasn't chosen.
+    sinceUtc: $("#wh-since").value === toLocalInput(auto.sinceBase) ? auto.sinceBase ?? null : fromLocalInput($("#wh-since").value),
+    viewId: auto.viewId ?? null,
   };
 }
 
@@ -1479,50 +1593,70 @@ function numberOrNull(v) {
 }
 
 function fillWebhookForm(w) {
+  $("#wh-name").value = w.name ?? "";
   $("#wh-enabled").checked = w.enabled;
   $("#wh-service").value = w.service || "homeassistant";
-  $("#wh-url").value = w.service === "pushover" ? "" : w.url;
+  $("#wh-url").value = w.service === "pushover" ? "" : w.url ?? "";
   $("#wh-token").value = w.token ?? "";
   $("#wh-user").value = w.userKey ?? "";
+  $("#wh-action").dataset.value = w.notifyAction ?? "";
+  auto.formAction = w.notifyAction ?? "";
+  auto.viewId = w.viewId ?? null;
+  auto.sinceBase = w.sinceUtc ?? null;
   applyService();
-  $(`input[name=wh-scope][value=${w.everyNewJob ? "every" : "matches"}]`).checked = true;
-  $$("#wh-matches input").forEach((c) => (c.checked = w.matches.includes(c.value)));
+  const c = { ...DEFAULT_FILTER, ...w.criteria };
+  const every = !c.matches?.length;
+  $(`input[name=wh-scope][value=${every ? "every" : "matches"}]`).checked = true;
+  $$("#wh-matches input").forEach((x) => (x.checked = (c.matches ?? []).includes(x.value)));
   $(`input[name=wh-mode][value=${w.summary ? "summary" : "each"}]`).checked = true;
-  const f = w.filter ?? {};
-  $("#wh-title").value = f.title ?? "";
-  $("#wh-title-x").value = f.titleExclude ?? "";
-  $("#wh-company").value = f.company ?? "";
-  $("#wh-company-x").value = f.companyExclude ?? "";
-  $("#wh-location").value = f.location ?? "";
-  $("#wh-location-x").value = f.locationExclude ?? "";
-  $("#wh-posted").value = f.postedWithinDays == null ? "" : String(f.postedWithinDays);
-  $("#wh-undated").checked = f.includeUndated ?? true;
-  $("#wh-starred").value = f.starred ?? "";
-  $("#wh-rfit").value = f.minResumeFit ?? "";
-  $("#wh-cfit").value = f.minContextFit ?? "";
+  $("#wh-criteria").innerHTML = filterEditorHtml("wh-filter", c, { noMatches: true });
+  $("#wh-since").value = toLocalInput(w.sinceUtc);
+  renderViewChoice();
   auto.formBase = JSON.stringify(readWebhookForm());
+  updateWebhookState();
   previewWebhook();
 }
 
-// How many recent jobs the criteria in the form would have matched (whether or not anything was sent).
+function renderViewChoice() {
+  const sel = $("#wh-view");
+  $("#wh-view-row").hidden = !state.views.length;
+  sel.innerHTML = state.views.map((v) => `<option value="${v.id}"${v.id === auto.viewId ? " selected" : ""}>${esc(v.name)}</option>`).join("");
+}
+
+function loadViewIntoEditor() {
+  const v = state.views.find((x) => String(x.id) === $("#wh-view").value);
+  if (!v) return;
+  const f = { ...DEFAULT_FILTER, ...v.filter };
+  auto.viewId = v.id;
+  const every = !f.matches.length || f.matches.length === MATCHES.length;
+  $(`input[name=wh-scope][value=${every ? "every" : "matches"}]`).checked = true;
+  $$("#wh-matches input").forEach((x) => (x.checked = f.matches.includes(x.value)));
+  $("#wh-criteria").innerHTML = filterEditorHtml("wh-filter", f, { noMatches: true });
+  if (!$("#wh-name").value.trim()) $("#wh-name").value = v.name;
+  toast(`Loaded the conditions of “${v.name}”. Saving keeps a copy: later changes to the view don't change this automation.`);
+  updateWebhookState();
+  previewWebhook();
+}
+
+// How many recent jobs the conditions in the form would have matched (whether or not anything was sent).
 let previewTimer, previewSeq = 0;
 function previewWebhook() {
   clearTimeout(previewTimer);
   previewTimer = setTimeout(async () => {
     const seq = ++previewSeq;
     const f = readWebhookForm();
+    const box = $("#wh-preview");
+    if (!f.everyNewJob && f.criteria.matches.length === 0) {
+      box.textContent = "Pick at least one title match, or choose every new job.";
+      return;
+    }
     let p;
     try {
-      p = await api("/api/automation/preview", f);
+      p = await api("api/automations/preview", f);
     } catch {
       return;
     }
     if (seq !== previewSeq) return;
-    const box = $("#wh-preview");
-    if (!f.everyNewJob && f.matches.length === 0) {
-      box.textContent = "Pick at least one title match, or choose every new job.";
-      return;
-    }
     const waiting = p.waiting ? ` ${fmt(p.waiting)} more meet the other conditions but their titles aren't screened yet.` : "";
     box.innerHTML = `<b>Last ${p.days} days:</b> ${fmt(p.matched)} of the ${fmt(p.found)} jobs found would have been sent.${esc(waiting)}` +
       (p.sample.length ? `<ul>${p.sample.map((s) => `<li>${esc(s)}</li>`).join("")}</ul>` : "");
@@ -1535,25 +1669,28 @@ function webhookDirty() {
 
 function updateWebhookState() {
   const d = auto.data;
-  if (!d) return;
-  const f = readWebhookForm(), s = d.settings.webhook, w = d.webhook;
-  const dirty = webhookDirty();
+  if (!d || $("#auto-editor").hidden) return;
+  const f = readWebhookForm();
+  const saved = auto.editing ? savedAutomation(auto.editing) : null;
+  const s = saved?.automation, st = saved?.status;
+  const dirty = webhookDirty() || !saved;
   $("#wh-save").disabled = !dirty;
   $("#wh-matches").classList.toggle("disabled", f.everyNewJob);
   $$("#wh-matches input").forEach((c) => (c.disabled = f.everyNewJob));
 
-  const st = $("#wh-state");
-  st.classList.toggle("dirty", dirty);
-  if (dirty) st.textContent = "Unsaved changes";
-  else if (!s.enabled) st.textContent = "Off.";
-  else if (w.failing) st.textContent = `Not working: ${w.lastError} Trying again ${w.retryAfterUtc ? "at " + clock(w.retryAfterUtc) : "soon"}.`;
-  else st.textContent = `On: jobs found since ${clock(s.sinceUtc)} are sent.${w.lastSentUtc ? ` Last sent ${ago(w.lastSentUtc)}.` : ""}`;
-  st.classList.toggle("error", !dirty && s.enabled && w.failing);
+  const el = $("#wh-state");
+  el.classList.toggle("dirty", dirty);
+  if (!saved) el.textContent = "Not saved yet";
+  else if (dirty) el.textContent = "Unsaved changes";
+  else if (!s.enabled) el.textContent = "Off.";
+  else if (st?.failing) el.textContent = `Not working: ${st.lastError} Trying again ${st.retryAfterUtc ? "at " + clock(st.retryAfterUtc) : "soon"}.`;
+  else el.textContent = `On: jobs found since ${new Date(s.sinceUtc).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })} are sent.${st?.lastSentUtc ? ` Last sent ${ago(st.lastSentUtc)}.` : ""}`;
+  el.classList.toggle("error", Boolean(saved && !dirty && s.enabled && st?.failing));
 
   // Title matches come from screening: without automatic screening they wait for a manual run.
   const note = $("#wh-note");
-  const needsScreening = f.enabled && !f.everyNewJob && !d.settings.autoScreen;
-  const needsAnalysis = f.enabled && (f.filter.minResumeFit != null || f.filter.minContextFit != null);
+  const needsScreening = f.enabled && !f.everyNewJob && !d.autoScreen;
+  const needsAnalysis = f.enabled && (f.criteria.minResumeFit != null || f.criteria.minContextFit != null || f.criteria.analyzed === true);
   const notes = [];
   if (needsScreening) notes.push("Title matches come from screening. With automatic screening off (above), these notifications " +
     "wait until you click Screen new titles.");
@@ -1581,22 +1718,22 @@ triggers:
 actions:
   - action: notify.mobile_app_YOUR_PHONE
     data:
-      title: "{{ trigger.json.title }}"
-      message: "{{ trigger.json.message }}"
+      title: "{{ trigger.json.automation }}"
+      message: "{{ trigger.json.title }}\\n{{ trigger.json.message }}"
       data:
         url: "{{ trigger.json.url }}"
         clickAction: "{{ trigger.json.url }}"`;
 }
 
-async function saveAutomation(settings, successMessage, resetForm = true) {
+async function automationCall(path, body, successMessage) {
   try {
-    auto.data = await api("/api/automation", settings);
-    renderAutomation(resetForm);
+    auto.data = await api(path, body);
+    renderAutomation();
     if (successMessage) toast(successMessage);
-    return true;
+    return auto.data;
   } catch (e) {
     toast(e.message, true);
-    return false;
+    return null;
   }
 }
 
@@ -1604,28 +1741,70 @@ $("#btn-automation").addEventListener("click", openAutomation);
 
 $("#auto-screen").addEventListener("change", async (e) => {
   const on = e.target.checked;
-  const saved = auto.data?.settings;
-  if (!saved) return;
-  const ok = await saveAutomation({ ...saved, autoScreen: on },
-    on ? "Automatic screening is on: new titles are screened about a minute after they're found." : "Automatic screening is off.", false);
+  const ok = await automationCall("api/automation/screen", { autoScreen: on },
+    on ? "Automatic screening is on: new titles are screened about a minute after they're found." : "Automatic screening is off.");
   if (!ok) e.target.checked = !on;
 });
 
-$("#wh-form").addEventListener("input", () => { updateWebhookState(); previewWebhook(); });
+$("#auto-add").addEventListener("click", () => openEditor(null));
+
+$("#auto-list").addEventListener("click", async (e) => {
+  const item = e.target.closest(".auto-item");
+  const act = e.target.closest("[data-act]")?.dataset.act;
+  if (!item || !act) return;
+  const id = Number(item.dataset.id);
+  const a = savedAutomation(id)?.automation;
+  if (act === "auto-edit") openEditor(a);
+  if (act === "auto-dup") {
+    const r = await automationCall(`api/automations/${id}/duplicate`, {}, "Duplicated. The copy is off until you turn it on.");
+    if (r?.saved) openEditor(r.saved);
+  }
+  if (act === "auto-del") {
+    state.modalView = "delete-automation";
+    openModal(`<h2 id="modal-title">Delete “${esc(a.name)}”?</h2>
+      <p>It stops sending, and its history of sent jobs is deleted. Other automations aren't affected.</p>
+      <div class="buttons"><button type="button" class="btn" data-act="close">Keep it</button>
+        <button type="button" class="btn danger" data-act="auto-del-confirm" data-id="${id}">Delete</button></div>`);
+  }
+});
+$("#auto-list").addEventListener("change", async (e) => {
+  if (e.target.dataset.act !== "auto-enable") return;
+  const id = Number(e.target.closest(".auto-item").dataset.id);
+  const on = e.target.checked;
+  const ok = await automationCall(`api/automations/${id}/enable`, { enabled: on },
+    on ? "On: it sends jobs found from now on." : "Off.");
+  if (!ok) e.target.checked = !on;
+});
+
+$("#wh-form").addEventListener("input", (e) => {
+  if (e.target.id === "wh-name" || e.target.closest("#wh-filter") || e.target.id === "wh-url") { updateWebhookState(); previewWebhook(); }
+  else updateWebhookState();
+});
 $("#wh-form").addEventListener("change", (e) => {
   if (e.target.id === "wh-service") {
     applyService();
     $("#wh-result").hidden = true;
   }
+  if (e.target.id === "wh-action") auto.formAction = e.target.value;
   updateWebhookState();
   previewWebhook();
 });
 $("#wh-form").addEventListener("submit", async (e) => {
   e.preventDefault();
   const f = readWebhookForm();
+  if (!f.everyNewJob && f.criteria.matches.length === 0) {
+    toast("Pick at least one title match to notify about, or choose every new job.", true);
+    return;
+  }
   $("#wh-result").hidden = true;
-  await saveAutomation({ ...auto.data.settings, webhook: f },
-    f.enabled ? "Saved. Notifications cover jobs found from now on." : "Saved. Notifications are off.");
+  const r = await automationCall("api/automations", f,
+    f.enabled ? "Saved. It sends the jobs that match from its start time on." : "Saved. It's off.");
+  if (r?.saved) {
+    auto.editing = r.saved.id;
+    $("#wh-head").textContent = `Edit “${r.saved.name}”`;
+    fillWebhookForm(r.saved);
+    loadHistory();
+  }
 });
 
 $("#wh-test").addEventListener("click", async () => {
@@ -1633,7 +1812,8 @@ $("#wh-test").addEventListener("click", async () => {
   button.disabled = true;
   button.textContent = "Sending…";
   try {
-    const r = await api("/api/automation/test", readWebhookForm());
+    const f = readWebhookForm();
+    const r = await api("api/automations/test", { ...f, name: f.name || "JobScraper test" });
     result.textContent = r.message;
     result.className = "callout" + (r.ok ? "" : " warn");
   } catch (e) {
@@ -1649,6 +1829,11 @@ $("#wh-test").addEventListener("click", async () => {
 $("#automation").addEventListener("click", async (e) => {
   const act = e.target.closest("[data-act]")?.dataset.act;
   if (act === "close-automation") closeAutomation();
+  if (act === "auto-back") {
+    if (webhookDirty() && !confirm("Leave without saving your changes to this automation?")) return;
+    closeEditor();
+  }
+  if (act === "wh-load-view") loadViewIntoEditor();
   if (act === "ntfy-topic") {
     $("#wh-url").value = `https://ntfy.sh/${suggestedTopic}`;
     updateWebhookState();
@@ -1700,9 +1885,9 @@ function filterEditorHtml(id, f, opts = {}) {
     <span class="crit-name">Location</span>
     <label class="crit-field"><span>has any of</span>${text("location", f.location, "e.g. remote, Boston, MA")}</label>
     <label class="crit-field"><span>but none of</span>${text("locationNot", f.locationNot, "e.g. India, Germany")}</label>
-    <span class="crit-name">Title match</span>
+    ${opts.noMatches ? "" : `<span class="crit-name">Title match</span>
     <div class="crit-wide checks">${MATCHES.map((m) => `<label><input type="checkbox" data-f="matches" value="${m}"${f.matches.includes(m) ? " checked" : ""}>
-      <span class="badge ${matchClass(m === "Unscreened" ? "" : m)}">${m}</span></label>`).join("")}<span class="muted small">none ticked: any</span></div>
+      <span class="badge ${matchClass(m === "Unscreened" ? "" : m)}">${m}</span></label>`).join("")}<span class="muted small">none ticked: any</span></div>`}
     <span class="crit-name">Posted</span>
     <div class="crit-wide">${sel("posted", posted, postedOptions)}
       <label class="inline-check"><input type="checkbox" data-f="includeUndated"${f.includeUndated ? " checked" : ""}> or no posting date given</label></div>

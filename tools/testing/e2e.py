@@ -214,6 +214,14 @@ def cmd_import(scratch):
             k = page["items"][0]["key"]
             st, d = http("/api/job?key=" + urllib.request.quote(k))
             check(st == 200 and d.get("Key") == k and "Title" in d, "job detail by key")
+        if os.path.exists(settings_path):
+            sw = json.load(open(settings_path, encoding="utf-8")).get("webhook", {})
+            st, au = http("/api/automation")
+            first = au["automations"][0]["automation"] if au.get("automations") else {}
+            want = [] if sw.get("everyNewJob") else sorted(sw.get("matches", []))
+            check(first.get("name") == "Home Assistant" and sorted(first.get("criteria", {}).get("matches", [])) == want
+                  and first.get("service") == sw.get("service") and first.get("summary") == sw.get("summary", False),
+                  f"automation #1 keeps the webhook's settings (matches {first.get('criteria', {}).get('matches')})")
         st, mem = http("/api/scraper")
         print("  memory:", mem.get("memory"))
         after = {n: os.path.getmtime(os.path.join(out, n)) for n in before}
@@ -289,17 +297,58 @@ def cmd_flow(scratch):
         check(st == 200 and all(("veeva" in j["title"].lower() or "infrastructure" in j["title"].lower()) and "lead" not in j["title"].lower()
                                 for j in r["items"]), f"text filters ({r['total']})")
 
-        # Notifications: every new job, to the fake webhook.
-        st, a = http("/api/automation")
-        s = a["settings"]
-        s["webhook"].update({"enabled": True, "service": "webhook", "url": f"{FAKE}/hook/test", "everyNewJob": True, "summary": False})
-        st, r = http("/api/automation", s)
-        check(st == 200, f"automation saved ({st} {r if st != 200 else ''})")
-        got = wait_for(lambda: [x for x in http("/received", base=FAKE)[1]["webhook"] if x["id"] == "/hook/test"], 150, "notification for a new job")
-        check(bool(got), "notification sent for a job found after turning it on")
+        # Automations: two named automations get the same new job, each in its own format.
+        def received(path):
+            return [x for x in http("/received", base=FAKE)[1]["webhook"] if x["id"] == path]
+        st, r = http("/api/automations", {"name": "Test hook", "enabled": True, "service": "webhook", "url": f"{FAKE}/hook/test",
+                                          "criteria": {"matches": []}, "summary": False})
+        check(st == 200 and r["saved"]["id"] > 0, f"automation 'Test hook' saved ({st} {r if st != 200 else ''})")
+        hook_id = r["saved"]["id"]
+        st, r = http("/api/automations", {"name": "Phone via ntfy", "enabled": True, "service": "ntfy", "url": f"{FAKE}/ntfy/jobs-topic",
+                                          "criteria": {"matches": []}})
+        check(st == 200, f"automation 'Phone via ntfy' saved ({st})")
+        ntfy_id = r["saved"]["id"]
+        st, r = http("/api/automations", {"name": "Test hook", "service": "webhook", "url": f"{FAKE}/x"})
+        check(st == 400, "names are unique")
+        st, r = http("/api/automations", {"name": "No url", "enabled": True, "service": "ntfy", "url": ""})
+        check(st == 400, f"turning on without an address is refused: {r.get('error') if isinstance(r, dict) else r}")
+
+        got = wait_for(lambda: received("/hook/test"), 150, "notification for a new job")
+        check(bool(got), "webhook automation sent a job found after turning it on")
         if got:
             body = got[0]["body"]
-            check(body.get("event") == "new_job" and body.get("url", "").startswith("https://fake-careers"), f"payload: {body.get('event')} {body.get('title')}")
+            check(body.get("event") == "new_job" and body.get("url", "").startswith("https://fake-careers") and body.get("title", "").startswith("New job: ")
+                  and body.get("automation") == "Test hook" and body.get("automationId") == hook_id,
+                  f"webhook payload keeps title/message/url and adds the automation: {body.get('automation')} #{body.get('automationId')}")
+        got_ntfy = wait_for(lambda: received("/ntfy/"), 60, "ntfy notification")
+        if got_ntfy:
+            body = got_ntfy[0]["body"]
+            check(body.get("topic") == "jobs-topic" and body.get("title") == "Phone via ntfy" and body.get("message", "").startswith("New job: "),
+                  f"ntfy: title is the name, message starts with the job line ({body.get('title')})")
+            first_hook = {x["body"]["url"] for x in received("/hook/test")}
+            first_ntfy = {x["body"]["click"] for x in received("/ntfy/")}
+            check(bool(first_hook & first_ntfy), "the same job was sent by both automations")
+
+        # Test button: IFTTT format, unsaved.
+        st, r = http("/api/automations/test", {"name": "IFTTT test", "service": "ifttt", "url": f"{FAKE}/ifttt/trigger"})
+        got = received("/ifttt/trigger")
+        check(st == 200 and r["ok"] and got and got[-1]["body"]["value1"] == "IFTTT test" and got[-1]["body"]["value3"].startswith("http"),
+              "test button: IFTTT value1 is the name, value3 the link")
+
+        # Duplicate, history, delete.
+        st, r = http(f"/api/automations/{hook_id}/duplicate", {})
+        dup = r.get("saved", {})
+        check(st == 200 and dup.get("name") == "Test hook (copy)" and not dup.get("enabled"), f"duplicate: {dup.get('name')}, off")
+        st, hist = http(f"/api/automations/{hook_id}/history")
+        check(st == 200 and len(hist) >= 1 and all(h["ok"] for h in hist), f"sent history ({len(hist)})")
+        st, r = http(f"/api/automations/{ntfy_id}/enable", {"enabled": False})
+        check(st == 200 and not [x for x in r["automations"] if x["automation"]["id"] == ntfy_id][0]["automation"]["enabled"], "turn an automation off")
+        st, r = http(f"/api/automations/{dup['id']}/delete", {})
+        check(st == 200 and all(x["automation"]["id"] != dup["id"] for x in r["automations"]), "delete an automation")
+        db = sqlite3.connect(os.path.join(out, "jobscraper.db"))
+        orphans = db.execute("select count(*) from notifications_sent where automation_id not in (select id from automations)").fetchone()[0]
+        db.close()
+        check(orphans == 0, "no sent history left for deleted automations")
 
         # Removed jobs: hide job 0 from the site; after two complete scrapes it's marked.
         http("/drop?ids=0", base=FAKE)
@@ -310,7 +359,7 @@ def cmd_flow(scratch):
         stop(p)
 
     # Restart: nothing is sent twice, and the schedule is kept.
-    sent_before = len([x for x in http("/received", base=FAKE)[1]["webhook"] if x["id"] == "/hook/test"])
+    sent_before = len([x for x in http("/received", base=FAKE)[1]["webhook"] if x["id"] in ("/hook/test",)])
     db = sqlite3.connect(os.path.join(out, "jobscraper.db"))
     sched = db.execute("select count(*) from site_schedule where next_run_utc is not null").fetchone()[0]
     db.close()

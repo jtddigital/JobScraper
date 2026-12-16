@@ -41,9 +41,9 @@ public sealed class AutoScreener(
     public override Task StartAsync(CancellationToken cancellationToken)
     {
         events.JobsAdded += Wake;
-        store.Changed += s =>
+        store.AutoScreenChanged += on =>
         {
-            if (!s.AutoScreen) return;
+            if (!on) return;
             lock (_lock) _retryAfterUtc = null; // turned on again: try right away
             Wake();
         };
@@ -69,7 +69,7 @@ public sealed class AutoScreener(
             await Task.Delay(TimeSpan.FromSeconds(20), stoppingToken); // let the scraper and the web UI start first
             while (!stoppingToken.IsCancellationRequested)
             {
-                if (store.Current.AutoScreen && ReadyToRun())
+                if (store.AutoScreen && ReadyToRun())
                 {
                     if (services.GetService<AiTaskManager>()?.Current is { State: "running" })
                     {

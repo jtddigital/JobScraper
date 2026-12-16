@@ -23,6 +23,10 @@ public sealed record ShortListRequest(string[] Keys, bool On);
 
 public sealed record ExportSettingsRequest(bool Enabled);
 
+public sealed record AutoScreenRequest(bool AutoScreen);
+
+public sealed record EnableRequest(bool Enabled);
+
 public sealed record ViewSaveRequest(long? Id, string? Name, JobFilter? Filter, string? Sort, string? Dir, string[]? Columns);
 
 /// <summary>
@@ -185,27 +189,22 @@ public static class WebUi
 
         api.MapGet("/ai/task", (AiTaskManager tasks) => tasks.Current is { } t ? Results.Ok(t.ToDto()) : Results.Ok(new { state = "idle" }));
 
-        // What happens when new jobs are found: automatic title screening and webhook notifications.
+        // What happens when new jobs are found: automatic title screening and the automations (notifications).
         api.MapGet("/automation", (AutomationStore store, AutoScreener screener, JobNotifier notifier) =>
             Results.Ok(AutomationState(store, screener, notifier)));
-        api.MapPost("/automation", (AutomationStore store, AutoScreener screener, JobNotifier notifier, AutomationSettings req) =>
-        {
-            try
-            {
-                store.Save(req);
-            }
-            catch (SettingsException ex)
-            {
-                return Results.BadRequest(new { error = ex.Message });
-            }
-            catch (Microsoft.Data.Sqlite.SqliteException ex)
-            {
-                return Results.Conflict(new { error = $"Couldn't save the settings: {ex.Message}" });
-            }
-            return Results.Ok(AutomationState(store, screener, notifier));
-        });
-        api.MapPost("/automation/preview", (JobNotifier notifier, WebhookSettings req) => Results.Ok(notifier.Preview(req, 7)));
-        api.MapPost("/automation/test", async (JobNotifier notifier, WebhookSettings req, CancellationToken ct) =>
+        api.MapPost("/automation/screen", (AutomationStore store, AutoScreener screener, JobNotifier notifier, AutoScreenRequest req) =>
+            Guarded(() => store.SetAutoScreen(req.AutoScreen), store, screener, notifier));
+        api.MapPost("/automations", (AutomationStore store, AutoScreener screener, JobNotifier notifier, JobAutomation req) =>
+            Guarded(() => store.Save(req), store, screener, notifier));
+        api.MapPost("/automations/{id:long}/duplicate", (AutomationStore store, AutoScreener screener, JobNotifier notifier, long id) =>
+            Guarded(() => store.Duplicate(id), store, screener, notifier));
+        api.MapPost("/automations/{id:long}/enable", (AutomationStore store, AutoScreener screener, JobNotifier notifier, long id, EnableRequest req) =>
+            Guarded(() => store.SetEnabled(id, req.Enabled), store, screener, notifier));
+        api.MapPost("/automations/{id:long}/delete", (AutomationStore store, AutoScreener screener, JobNotifier notifier, long id) =>
+            Guarded(() => store.Delete(id), store, screener, notifier));
+        api.MapGet("/automations/{id:long}/history", (JobNotifier notifier, long id) => Results.Ok(notifier.History(id)));
+        api.MapPost("/automations/preview", (JobNotifier notifier, JobAutomation req) => Results.Ok(notifier.Preview(req, 7)));
+        api.MapPost("/automations/test", async (JobNotifier notifier, JobAutomation req, CancellationToken ct) =>
         {
             var (ok, message) = await notifier.SendTestAsync(req, ct);
             return Results.Ok(new { ok, message });
@@ -289,10 +288,36 @@ public static class WebUi
         }
     }
 
-    private static object AutomationState(AutomationStore store, AutoScreener screener, JobNotifier notifier) => new
+    private static object AutomationState(AutomationStore store, AutoScreener screener, JobNotifier notifier, object? saved = null)
     {
-        settings = store.Current, autoScreen = screener.Status(), webhook = notifier.Status(), maxSingle = JobNotifier.MaxSingle,
-    };
+        var status = notifier.Status();
+        return new
+        {
+            autoScreen = store.AutoScreen, screening = screener.Status(), maxSingle = JobNotifier.MaxSingle, saved,
+            automations = store.All.Select(a => new { automation = a, status = status.GetValueOrDefault(a.Id) }),
+        };
+    }
+
+    /// <summary>Runs a change to the automations and answers with the new state, or the reason it can't be saved.</summary>
+    private static IResult Guarded(Func<object?> change, AutomationStore store, AutoScreener screener, JobNotifier notifier)
+    {
+        try
+        {
+            var saved = change();
+            return Results.Ok(AutomationState(store, screener, notifier, saved));
+        }
+        catch (SettingsException ex)
+        {
+            return Results.BadRequest(new { error = ex.Message });
+        }
+        catch (Microsoft.Data.Sqlite.SqliteException ex)
+        {
+            return Results.Conflict(new { error = $"Couldn't save: {ex.Message}" });
+        }
+    }
+
+    private static IResult Guarded(Action change, AutomationStore store, AutoScreener screener, JobNotifier notifier) =>
+        Guarded(() => { change(); return null; }, store, screener, notifier);
 
     private static IResult Guard(Func<IResult> action)
     {

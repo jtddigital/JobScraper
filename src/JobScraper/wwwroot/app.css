@@ -455,3 +455,15 @@ a.btn.primary { color: #fff; }
 .filter-editor .checks label { display: inline-flex; gap: 4px; align-items: center; }
 .btn.disabled { opacity: .5; pointer-events: none; }
 a.btn { text-decoration: none; display: inline-flex; align-items: center; }
+
+/* Automations list and editor */
+.auto-list { list-style: none; margin: 12px 0 0; padding: 0; }
+.auto-item { display: flex; gap: 12px; align-items: center; padding: 10px 0; border-top: 1px solid var(--border); }
+.auto-item .auto-main { flex: 1; min-width: 0; }
+.auto-item.off .auto-main b { color: var(--muted); }
+.auto-item .v-actions { display: flex; gap: 6px; flex-wrap: wrap; }
+.editor-head { display: flex; flex-direction: column; gap: 2px; }
+.editor-head .back { padding: 0; align-self: flex-start; font-size: 12.5px; }
+#wh-since { padding: 5px 8px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface); }
+#wh-view { padding: 3px 6px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface); max-width: 200px; }
+.btn.sm.danger { color: var(--danger); }

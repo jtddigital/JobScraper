@@ -7,23 +7,33 @@ using Microsoft.Data.Sqlite;
 
 namespace JobScraper.Automation;
 
-/// <summary>A job as the webhook sends it.</summary>
+/// <summary>A job as the notifications send it.</summary>
 public sealed record NotifyJob(string Title, string Company, string Location, string Url, string TitleMatch, string TitleReason,
     string Site, string DaysSincePosted, string FirstSeenUtc);
 
 /// <summary>A sent (or failed) notification, for the web UI; sent ones are kept in the database (notifications_sent).</summary>
 public sealed record NotificationRecord(DateTime At, string Key, string Title, string Company, string Match, bool Ok, string? Error);
 
+/// <summary>Sends notifications for one automation through its service (see <see cref="JobNotifier.BuildRequest"/>).</summary>
+public interface INotificationSender
+{
+    /// <summary>Whether this sender handles the service (e.g. "hass").</summary>
+    bool Handles(string service);
+
+    Task<(bool Ok, string? Error)> SendAsync(JobAutomation a, JobNotifier.NotifyMessage m, CancellationToken ct);
+}
+
 /// <summary>
-/// Calls a webhook (a Home Assistant automation's webhook trigger) about new jobs that pass the filter in the web UI's
-/// Automation panel: every new job, or new jobs whose TitleMatch is, say, High or Medium (sent once the title is screened).
-/// Each job is sent once; jobs sent are recorded in the database so a restart doesn't send them again.
+/// Sends notifications about new jobs for every enabled automation: the jobs found since the automation's start time that meet
+/// its conditions (with a title match chosen, once the title is screened). Each automation sends a job once; what was sent is
+/// recorded in the database, so a restart doesn't repeat anything. The same job may be sent by several automations.
 /// </summary>
 public sealed class JobNotifier(
     AutomationStore store,
     JobEvents events,
     JobDb db,
     IHttpClientFactory httpFactory,
+    IEnumerable<INotificationSender> senders,
     ILogger<JobNotifier> logger) : BackgroundService
 {
     public const string HttpClientName = "webhook";
@@ -38,25 +48,40 @@ public sealed class JobNotifier(
         $"job_key, title, {JobSql.ShownCompany}, ifnull(location, ''), ifnull(url, ''), ifnull(title_match, ''), ifnull(title_reason, ''), site, " +
         "ifnull(days_since_posted, ''), first_seen_utc";
 
+    /// <summary>Delivery state of one automation (failures back off: 1, 5, 15, then 60 minutes).</summary>
+    private sealed class State
+    {
+        public int Failures;
+        public DateTime? RetryAfterUtc, LastErrorUtc;
+        public string? LastError;
+        public readonly List<NotificationRecord> Failed = [];
+    }
+
     private readonly SemaphoreSlim _wake = new(0, 1);
     private readonly Lock _lock = new();
-    private readonly List<NotificationRecord> _recent = [];
-    private int _failures;
-    private DateTime? _retryAfterUtc, _lastSentUtc, _lastErrorUtc;
-    private string? _lastError;
+    private readonly Dictionary<long, State> _state = [];
+
+    private State StateOf(long id)
+    {
+        lock (_lock)
+        {
+            if (!_state.TryGetValue(id, out var s)) _state[id] = s = new State();
+            return s;
+        }
+    }
 
     public override Task StartAsync(CancellationToken cancellationToken)
     {
-        LoadRecent();
         events.JobsAdded += Wake;
         events.ResultsWritten += Wake;
-        store.Changed += _ =>
+        store.Changed += () =>
         {
             lock (_lock)
-            {
-                _retryAfterUtc = null; // e.g. a corrected URL: try again right away
-                _failures = 0;
-            }
+                foreach (var s in _state.Values)
+                {
+                    s.RetryAfterUtc = null; // e.g. a corrected URL: try again right away
+                    s.Failures = 0;
+                }
             Wake();
         };
         return base.StartAsync(cancellationToken);
@@ -83,13 +108,16 @@ public sealed class JobNotifier(
                 // Woken by new jobs or results; otherwise it looks every minute (catches runs from the command line).
                 await _wake.WaitAsync(TimeSpan.FromMinutes(1), stoppingToken);
                 await Task.Delay(TimeSpan.FromSeconds(3), stoppingToken); // let a burst of changes settle
-                try
+                foreach (var a in store.All.Where(a => a.Enabled))
                 {
-                    await CheckAsync(stoppingToken);
-                }
-                catch (SqliteException ex)
-                {
-                    logger.LogWarning("Notifications: couldn't read the database: {Error}", ex.Message);
+                    try
+                    {
+                        await CheckAsync(a, stoppingToken);
+                    }
+                    catch (SqliteException ex)
+                    {
+                        logger.LogWarning("Notifications ({Automation}): couldn't read the database: {Error}", a.Name, ex.Message);
+                    }
                 }
             }
         }
@@ -98,26 +126,25 @@ public sealed class JobNotifier(
         }
     }
 
-    private async Task CheckAsync(CancellationToken ct)
+    private async Task CheckAsync(JobAutomation a, CancellationToken ct)
     {
-        var w = store.Current.Webhook;
-        var automation = store.AutomationId;
-        if (!w.Enabled || w.Url.Length == 0 || w.SinceUtc is not { } since || automation == 0) return;
+        if (AutomationStore.Problem(a) is not null || a.SinceUtc is not { } since) return;
+        var s = StateOf(a.Id);
         lock (_lock)
-            if (_retryAfterUtc is { } retry && DateTime.UtcNow < retry) return;
+            if (s.RetryAfterUtc is { } retry && DateTime.UtcNow < retry) return;
 
-        var jobs = Pending(automation, w, since);
-        if (jobs.Count > 0) await SendAsync(automation, w, jobs, ct);
+        var jobs = Pending(a, since);
+        if (jobs.Count > 0) await SendAsync(a, jobs, ct);
     }
 
-    private static NotifyJob ReadJob(SqliteDataReader r, int o) => new(r.GetString(o + 1), r.GetString(o + 2), r.GetString(o + 3), r.GetString(o + 4),
-        r.GetString(o + 5), r.GetString(o + 6), r.GetString(o + 7), r.GetString(o + 8), r.GetString(o + 9));
+    private static NotifyJob ReadJob(SqliteDataReader r) => new(r.GetString(1), r.GetString(2), r.GetString(3), r.GetString(4),
+        r.GetString(5), r.GetString(6), r.GetString(7), r.GetString(8), r.GetString(9));
 
-    /// <summary>Jobs first seen since <paramref name="since"/> that pass the filter and haven't been sent, best matches first.</summary>
-    private List<(string Key, NotifyJob Job)> Pending(long automation, WebhookSettings w, DateTime since)
+    /// <summary>Jobs first seen since <paramref name="since"/> that meet the conditions and weren't sent yet, best matches first.</summary>
+    private List<(string Key, NotifyJob Job)> Pending(JobAutomation a, DateTime since)
     {
-        var args = new List<(string, object?)> { ("$since", JobDb.Stamp(since)), ("$a", automation) };
-        var where = JobSql.Where(w.ToJobFilter(), args, DateTime.UtcNow);
+        var args = new List<(string, object?)> { ("$since", JobDb.Stamp(since)), ("$a", a.Id) };
+        var where = JobSql.Where(a.ToJobFilter(), args, DateTime.UtcNow);
         using var c = db.Open();
         using var cmd = JobDb.Command(c, $"""
             SELECT {JobColumnsSql} FROM jobs j
@@ -127,24 +154,24 @@ public sealed class JobNotifier(
             """, null, [.. args]);
         using var r = cmd.ExecuteReader();
         var list = new List<(string, NotifyJob)>();
-        while (r.Read()) list.Add((r.GetString(0), ReadJob(r, 0)));
+        while (r.Read()) list.Add((r.GetString(0), ReadJob(r)));
         return [.. list.DistinctBy(j => j.Item1)];
     }
 
     /// <summary>
-    /// What these settings would have sent for the jobs found in the last <paramref name="days"/> days (whether or not they
-    /// were sent): how many match, a few examples, and how many meet the other conditions but wait for title screening.
+    /// What an automation (saved or not) would have sent for the jobs found in the last <paramref name="days"/> days (whether
+    /// or not they were sent): how many match, a few examples, and how many meet the other conditions but wait for title screening.
     /// </summary>
-    public object Preview(WebhookSettings w, int days)
+    public object Preview(JobAutomation a, int days)
     {
-        w = w with { Filter = (w.Filter ?? new NotifyFilter()).Normalized(), Matches = w.Matches ?? [] };
+        a = AutomationStore.Normalize(a);
         var now = DateTime.UtcNow;
         var since = JobDb.Stamp(now.AddDays(-days));
         using var c = db.Open();
         var found = JobDb.Count(c, "SELECT count(*) FROM jobs WHERE first_seen_utc >= $s", null, ("$s", since));
 
         var args = new List<(string, object?)> { ("$s", since) };
-        var where = JobSql.Where(w.ToJobFilter(), args, now);
+        var where = JobSql.Where(a.ToJobFilter(), args, now);
         var matched = JobDb.Count(c, $"SELECT count(*) FROM jobs WHERE first_seen_utc >= $s AND {where}", null, [.. args]);
         var sample = new List<string>();
         using (var cmd = JobDb.Command(c, $"""
@@ -156,67 +183,76 @@ public sealed class JobNotifier(
                 sample.Add((JobDb.Str(r, 0) is { Length: > 0 } m ? m + ": " : "") + $"{r.GetString(1)} ({r.GetString(2)})");
 
         long waiting = 0;
-        if (!w.EveryNewJob)
+        if (!a.EveryNewJob)
         {
             var wargs = new List<(string, object?)> { ("$s", since) };
-            var other = JobSql.Where(w.Filter.ToJobFilter(), wargs, now);
+            var other = JobSql.Where(a.ToJobFilter() with { Matches = [] }, wargs, now);
             waiting = JobDb.Count(c, $"SELECT count(*) FROM jobs WHERE first_seen_utc >= $s AND ifnull(title_match, '') = '' AND {other}", null, [.. wargs]);
         }
         return new { days, found, matched, waiting, sample };
     }
 
-    private async Task<bool> SendAsync(long automation, WebhookSettings w, List<(string Key, NotifyJob Job)> jobs, CancellationToken ct)
+    private async Task SendAsync(JobAutomation a, List<(string Key, NotifyJob Job)> jobs, CancellationToken ct)
     {
-        List<List<(string Key, NotifyJob Job)>> batches = w.Summary || jobs.Count > MaxSingle
+        List<List<(string Key, NotifyJob Job)>> batches = a.Summary || jobs.Count > MaxSingle
             ? [jobs]
             : [.. jobs.Select(j => new List<(string Key, NotifyJob Job)> { j })];
+        var s = StateOf(a.Id);
         foreach (var batch in batches)
         {
-            var message = Compose(batch.Count == 1 ? "new_job" : "new_jobs", [.. batch.Select(b => b.Job)]);
-            var (ok, error) = await DeliverAsync(w, message, ct);
+            var message = Compose(a, batch.Count == 1 ? "new_job" : "new_jobs", [.. batch.Select(b => b.Job)]);
+            var (ok, error) = await DeliverAsync(a, message, ct);
             var now = DateTime.UtcNow;
             var records = batch.Select(b => new NotificationRecord(now, b.Key, b.Job.Title, b.Job.Company, b.Job.TitleMatch, ok, error)).ToList();
             lock (_lock)
             {
-                _recent.AddRange(records);
-                if (_recent.Count > 50) _recent.RemoveRange(0, _recent.Count - 50);
                 if (ok)
                 {
-                    _lastSentUtc = now;
-                    _failures = 0;
-                    _retryAfterUtc = null;
+                    s.Failures = 0;
+                    s.RetryAfterUtc = null;
                 }
                 else
                 {
-                    _failures++;
-                    _lastError = error;
-                    _lastErrorUtc = now;
-                    // 1, 5, 15, then 60 minutes between attempts while the webhook keeps failing.
-                    _retryAfterUtc = now.AddMinutes(_failures switch { 1 => 1, 2 => 5, 3 => 15, _ => 60 });
+                    s.Failures++;
+                    s.LastError = error;
+                    s.LastErrorUtc = now;
+                    // 1, 5, 15, then 60 minutes between attempts while the service keeps failing.
+                    s.RetryAfterUtc = now.AddMinutes(s.Failures switch { 1 => 1, 2 => 5, 3 => 15, _ => 60 });
+                    s.Failed.AddRange(records);
+                    if (s.Failed.Count > 20) s.Failed.RemoveRange(0, s.Failed.Count - 20);
                 }
             }
             if (!ok)
             {
-                logger.LogWarning("Webhook call about {Count} job(s) failed: {Error}", batch.Count, error);
-                return false;
+                logger.LogWarning("{Automation}: sending {Count} job(s) failed: {Error}", a.Name, batch.Count, error);
+                return;
             }
-            RecordSent(automation, records);
-            logger.LogInformation("Webhook: sent {Count} job(s), first: {Title}", batch.Count, batch[0].Job.Title);
+            RecordSent(a.Id, records);
+            logger.LogInformation("{Automation}: sent {Count} job(s), first: {Title}", a.Name, batch.Count, batch[0].Job.Title);
         }
-        return true;
     }
 
-    /// <summary>A notification: its title, text and link, and the jobs it's about (best match first).</summary>
-    public sealed record NotifyMessage(string Event, string Title, string Message, string Url, IReadOnlyList<NotifyJob> Jobs)
+    /// <summary>
+    /// A notification: the automation's name, the job line (e.g. "High match: Senior IT Architect" or "5 new job matches"),
+    /// the details (company, location, reason; or the jobs in brief), the link, and the jobs it's about (best match first).
+    /// </summary>
+    public sealed record NotifyMessage(string Event, string Automation, long AutomationId, string Title, string Message, string Url, IReadOnlyList<NotifyJob> Jobs)
     {
         /// <summary>
         /// What Home Assistant and plain webhooks receive. <c>title</c>, <c>message</c> and <c>url</c> are ready to use in a
-        /// phone notification; <c>job</c> is the best match and <c>jobs</c> all of them, with every field.
+        /// phone notification; <c>automation</c> is the automation's name; <c>job</c> is the best match and <c>jobs</c> all of them.
         /// </summary>
-        public object Json => new { @event = Event, title = Title, message = Message, url = Url, count = Jobs.Count, job = Jobs[0], jobs = Jobs };
+        public object Json => new
+        {
+            @event = Event, title = Title, message = Message, url = Url, count = Jobs.Count, automation = Automation, automationId = AutomationId,
+            job = Jobs[0], jobs = Jobs,
+        };
+
+        /// <summary>The job line, then the details: the text of services whose notification title is the automation's name.</summary>
+        public string Body => Message.Length > 0 ? $"{Title}\n{Message}" : Title;
     }
 
-    public static NotifyMessage Compose(string evt, IReadOnlyList<NotifyJob> jobs)
+    public static NotifyMessage Compose(JobAutomation a, string evt, IReadOnlyList<NotifyJob> jobs)
     {
         var first = jobs[0];
         string title, message;
@@ -234,39 +270,44 @@ public sealed class JobNotifier(
             message = $"{string.Join(", ", counts)}: " + string.Join("; ", jobs.Take(5).Select(j => $"{j.Title} ({j.Company})")) +
                       (jobs.Count > 5 ? $"; and {jobs.Count - 5} more" : "");
         }
-        return new NotifyMessage(evt, title, message, first.Url, jobs);
+        var name = a.Name.Length > 0 ? a.Name : "JobScraper";
+        return new NotifyMessage(evt, name, a.Id, title, message, first.Url, jobs);
     }
 
-    /// <summary>The request each service expects.</summary>
-    private static HttpRequestMessage BuildRequest(WebhookSettings w, NotifyMessage m)
+    /// <summary>
+    /// The request each service expects. Home Assistant and plain webhooks get <see cref="NotifyMessage.Json"/>; ntfy, Pushcut
+    /// and Pushover show the automation's name as the title and the job line first in the text; IFTTT gets value1 = the
+    /// automation's name, value2 = the job line and details, value3 = the link.
+    /// </summary>
+    public static HttpRequestMessage BuildRequest(JobAutomation a, NotifyMessage m)
     {
         static HttpRequestMessage PostJson(string url, object body) =>
             new(HttpMethod.Post, url) { Content = JsonContent.Create(body, body.GetType(), options: Json) };
         static string Cut(string s, int max) => s.Length <= max ? s : s[..(max - 1)] + "…";
 
-        switch (w.Service)
+        switch (a.Service)
         {
             case "ntfy":
             {
                 // ntfy takes JSON at the server's root, with the topic inside (https://ntfy.sh/topic → https://ntfy.sh/ + "topic").
-                var uri = new Uri(w.Url);
+                var uri = new Uri(a.Url);
                 var path = uri.AbsolutePath.TrimEnd('/');
                 var cut = path.LastIndexOf('/');
                 var request = PostJson($"{uri.GetLeftPart(UriPartial.Authority)}{path[..cut]}/", new
                 {
-                    topic = Uri.UnescapeDataString(path[(cut + 1)..]), title = Cut(m.Title, 250), message = Cut(m.Message, 4000),
+                    topic = Uri.UnescapeDataString(path[(cut + 1)..]), title = Cut(m.Automation, 250), message = Cut(m.Body, 4000),
                     click = m.Url, tags = new[] { "briefcase" },
                 });
-                if (w.Token.Length > 0) request.Headers.Authorization = new("Bearer", w.Token);
+                if (a.Token.Length > 0) request.Headers.Authorization = new("Bearer", a.Token);
                 return request;
             }
             case "pushcut":
-                return PostJson(w.Url, new { title = m.Title, text = m.Message, defaultAction = new { url = m.Url } });
+                return PostJson(a.Url, new { title = m.Automation, text = m.Body, defaultAction = new { url = m.Url } });
             case "pushover":
             {
                 var form = new Dictionary<string, string>
                 {
-                    ["token"] = w.Token, ["user"] = w.UserKey, ["title"] = Cut(m.Title, 250), ["message"] = Cut(m.Message, 1024),
+                    ["token"] = a.Token, ["user"] = a.UserKey, ["title"] = Cut(m.Automation, 250), ["message"] = Cut(m.Body, 1024),
                 };
                 if (m.Url.Length > 0)
                 {
@@ -276,17 +317,18 @@ public sealed class JobNotifier(
                 return new HttpRequestMessage(HttpMethod.Post, AutomationStore.PushoverApi) { Content = new FormUrlEncodedContent(form) };
             }
             case "ifttt":
-                return PostJson(w.Url, new { value1 = m.Title, value2 = m.Message, value3 = m.Url });
+                return PostJson(a.Url, new { value1 = m.Automation, value2 = m.Body, value3 = m.Url });
             default:
-                return PostJson(w.Url, m.Json);
+                return PostJson(a.Url, m.Json);
         }
     }
 
-    private async Task<(bool Ok, string? Error)> DeliverAsync(WebhookSettings w, NotifyMessage m, CancellationToken ct)
+    private async Task<(bool Ok, string? Error)> DeliverAsync(JobAutomation a, NotifyMessage m, CancellationToken ct)
     {
+        if (senders.FirstOrDefault(s => s.Handles(a.Service)) is { } sender) return await sender.SendAsync(a, m, ct);
         try
         {
-            using var request = BuildRequest(w, m);
+            using var request = BuildRequest(a, m);
             using var response = await httpFactory.CreateClient(HttpClientName).SendAsync(request, ct);
             if (response.IsSuccessStatusCode) return (true, null);
             var body = (await response.Content.ReadAsStringAsync(ct)).ReplaceLineEndings(" ").Trim();
@@ -302,18 +344,18 @@ public sealed class JobNotifier(
         }
     }
 
-    /// <summary>Sends a sample notification (the newest High match, if any) with these settings, saved or not.</summary>
-    public async Task<(bool Ok, string Message)> SendTestAsync(WebhookSettings settings, CancellationToken ct)
+    /// <summary>Sends a sample notification (the newest High match, if any) for an automation, saved or not.</summary>
+    public async Task<(bool Ok, string Message)> SendTestAsync(JobAutomation automation, CancellationToken ct)
     {
-        var w = AutomationStore.Normalize(settings);
-        if (AutomationStore.Problem(w) is { } problem) return (false, problem);
+        var a = AutomationStore.Normalize(automation);
+        if (AutomationStore.Problem(a) is { } problem) return (false, problem);
         NotifyJob? sample = null;
         try
         {
             using var c = db.Open();
             using var cmd = JobDb.Command(c, $"SELECT {JobColumnsSql} FROM jobs WHERE title_match = 'High' ORDER BY first_seen_utc DESC, id DESC LIMIT 1");
             using var r = cmd.ExecuteReader();
-            if (r.Read()) sample = ReadJob(r, 0);
+            if (r.Read()) sample = ReadJob(r);
         }
         catch (SqliteException)
         {
@@ -321,9 +363,9 @@ public sealed class JobNotifier(
         }
         sample ??= new NotifyJob("Example job title", "Example company", "Remote", "https://example.com/jobs/123", "High",
             "An example of the reason for the match", "Example", "1", DateTime.UtcNow.ToString("yyyy-MM-ddTHH:mm:ssZ", CultureInfo.InvariantCulture));
-        var (ok, error) = await DeliverAsync(w, Compose("test", [sample]), ct);
+        var (ok, error) = await DeliverAsync(a, Compose(a, "test", [sample]), ct);
         if (!ok) return (false, error ?? "Sending failed.");
-        return (true, w.Service switch
+        return (true, a.Service switch
         {
             "homeassistant" => "Sent. Home Assistant answers OK even when no automation uses the webhook ID, so check that the " +
                                "automation ran (its trace) or that your phone got the notification.",
@@ -333,55 +375,52 @@ public sealed class JobNotifier(
         });
     }
 
-    public object Status()
+    /// <summary>How each automation is doing: jobs sent, the last one, and whether sending is failing.</summary>
+    public Dictionary<long, object> Status()
     {
-        long sentTotal;
+        var sent = new Dictionary<long, (long Count, string? Last)>();
         try
         {
             using var c = db.Open();
-            sentTotal = JobDb.Count(c, "SELECT count(*) FROM notifications_sent WHERE automation_id = $a", null, ("$a", store.AutomationId));
+            using var cmd = JobDb.Command(c, "SELECT automation_id, count(*), max(sent_utc) FROM notifications_sent GROUP BY automation_id");
+            using var r = cmd.ExecuteReader();
+            while (r.Read()) sent[r.GetInt64(0)] = (r.GetInt64(1), JobDb.Str(r, 2));
         }
         catch (SqliteException)
         {
-            sentTotal = 0;
+            // shown as nothing sent
         }
-        lock (_lock)
+        var result = new Dictionary<long, object>();
+        foreach (var a in store.All)
         {
-            return new
-            {
-                sentTotal, lastSentUtc = _lastSentUtc, lastError = _lastError, lastErrorUtc = _lastErrorUtc,
-                retryAfterUtc = _retryAfterUtc, failing = _failures > 0,
-                recent = _recent.AsEnumerable().Reverse().Take(15).ToList(),
-            };
+            var s = StateOf(a.Id);
+            var (count, last) = sent.GetValueOrDefault(a.Id);
+            lock (_lock)
+                result[a.Id] = new
+                {
+                    sentTotal = count, lastSentUtc = JobDb.ParseStamp(last), lastError = s.LastError, lastErrorUtc = s.LastErrorUtc,
+                    retryAfterUtc = s.RetryAfterUtc, failing = s.Failures > 0,
+                };
         }
+        return result;
     }
 
-    /// <summary>The latest notifications sent, for the panel's history.</summary>
-    private void LoadRecent()
+    /// <summary>What an automation sent (newest first), with recent failures.</summary>
+    public List<NotificationRecord> History(long automation, int limit = 50)
     {
-        try
-        {
-            using var c = db.Open();
-            using var cmd = JobDb.Command(c, """
-                SELECT sent_utc, job_key, ifnull(title, ''), ifnull(company, ''), ifnull(match, '') FROM notifications_sent
-                WHERE automation_id = $a ORDER BY sent_utc DESC LIMIT 50
-                """, null, ("$a", store.AutomationId));
-            using var r = cmd.ExecuteReader();
-            var rows = new List<NotificationRecord>();
+        var list = new List<NotificationRecord>();
+        using (var c = db.Open())
+        using (var cmd = JobDb.Command(c, """
+                   SELECT sent_utc, job_key, ifnull(title, ''), ifnull(company, ''), ifnull(match, '') FROM notifications_sent
+                   WHERE automation_id = $a ORDER BY sent_utc DESC LIMIT $n
+                   """, null, ("$a", automation), ("$n", limit)))
+        using (var r = cmd.ExecuteReader())
             while (r.Read())
-                rows.Add(new NotificationRecord(JobDb.ParseStamp(r.GetString(0)) ?? DateTime.MinValue, r.GetString(1), r.GetString(2), r.GetString(3),
+                list.Add(new NotificationRecord(JobDb.ParseStamp(r.GetString(0)) ?? DateTime.MinValue, r.GetString(1), r.GetString(2), r.GetString(3),
                     r.GetString(4), true, null));
-            rows.Reverse();
-            lock (_lock)
-            {
-                _recent.AddRange(rows);
-                _lastSentUtc = _recent.LastOrDefault()?.At;
-            }
-        }
-        catch (SqliteException ex)
-        {
-            logger.LogWarning("Could not read the sent notifications: {Error}", ex.Message);
-        }
+        var s = StateOf(automation);
+        lock (_lock) list.AddRange(s.Failed);
+        return [.. list.OrderByDescending(x => x.At).Take(limit)];
     }
 
     private void RecordSent(long automation, IEnumerable<NotificationRecord> records)
@@ -401,6 +440,4 @@ public sealed class JobNotifier(
             logger.LogWarning("Could not record sent notifications: {Error}", ex.Message);
         }
     }
-
-    private static string FirstNonEmpty(string a, string b) => a.Length > 0 ? a : b;
 }
