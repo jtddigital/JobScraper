@@ -240,5 +240,16 @@ public sealed class JobDb
         CREATE TABLE IF NOT EXISTS site_schedule(
           site TEXT PRIMARY KEY COLLATE NOCASE, next_run_utc TEXT, last_run_utc TEXT,
           suspicious INTEGER NOT NULL DEFAULT 0) WITHOUT ROWID;
+
+        -- Companies added or changed in the web UI: the site object as JSON, the same as in a site file. A row with the
+        -- name of a site from a file replaces that site.
+        CREATE TABLE IF NOT EXISTS custom_sites(
+          name TEXT PRIMARY KEY COLLATE NOCASE, json TEXT NOT NULL, created_utc TEXT NOT NULL, updated_utc TEXT NOT NULL) WITHOUT ROWID;
+
+        -- Each site's last run: what it found, or why it failed.
+        CREATE TABLE IF NOT EXISTS site_status(
+          site TEXT PRIMARY KEY COLLATE NOCASE, last_run_utc TEXT, last_ok_utc TEXT, ms INTEGER,
+          found INTEGER, listed INTEGER, added INTEGER, complete INTEGER,
+          error TEXT, error_utc TEXT, failures INTEGER NOT NULL DEFAULT 0) WITHOUT ROWID;
         """;
 }

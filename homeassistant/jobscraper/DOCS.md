@@ -60,7 +60,11 @@ Assistant webhook; switch them to **Home Assistant (this instance)** if you like
 
 ## Your own sites
 
-Put site templates (`*.json`) in `sites/` in the app's config folder (`addon_configs/local_jobscraper/sites/`), and
+The easiest way is the **Companies** screen: it lists every company with its jobs and problems, and *Add a company*
+finds the job board from a URL, a careers page or (with *Find with AI*) a web search, tries it, and adds it. What you add
+or change there is kept in the app's database, so it survives updates.
+
+You can also put site templates (`*.json`) in `sites/` in the app's config folder (`addon_configs/local_jobscraper/sites/`), and
 presets in `presets/`. A site with the same name as a built-in one replaces it. They're re-read every 30 seconds.
 
 ## Data and backups

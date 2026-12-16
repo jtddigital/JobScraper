@@ -801,6 +801,96 @@ def cmd_posting(scratch):
         stop(fakes)
 
 
+def cmd_companies(scratch):
+    """The Companies screen: the list and its problems, adding and changing companies, finding job boards (fake Claude)."""
+    sites = os.path.join(scratch, "co-sites")
+    shutil.rmtree(sites, ignore_errors=True)
+    os.makedirs(sites)
+    def site(name, path):
+        return {"name": name, "company": name, "type": "json", "request": {"url": f"{FAKE}{path}"}, "items": "jobs",
+                "fields": {"id": "id", "title": "title", "location": "location", "url": "url"}}
+    json.dump(site("Fake Co", "/site/jobs.json"), open(os.path.join(sites, "fake.json"), "w"))
+    json.dump(site("Down Co", "/site/broken"), open(os.path.join(sites, "down.json"), "w"))
+    json.dump({"name": "Bad Preset Co", "preset": "nosuchpreset", "vars": {}}, open(os.path.join(sites, "badpreset.json"), "w"))
+    open(os.path.join(sites, "broken.json"), "w").write("{ this is not json")
+    fakes = start_fakes()
+    p = start_app(scratch, sites=sites)
+    try:
+        def companies():
+            return http("/api/companies")[1]
+        def co(name):
+            return next((c for c in companies()["companies"] if c["name"] == name), None)
+        d = companies()
+        names = {c["name"] for c in d["companies"]}
+        check({"Fake Co", "Down Co", "Bad Preset Co"} <= names, f"site files listed ({sorted(names)})")
+        check(any(f["file"] == "broken.json" for f in d["fileErrors"]), "an unreadable site file is reported")
+        bad = co("Bad Preset Co")
+        check(bad["error"] and "nosuchpreset" in bad["error"] and bad["worst"] == "error", f"a bad preset is a problem: {bad['error']}")
+        check(any(x["name"] == "greenhouse" and x["needs"] == ["board"] for x in d["presets"]), "presets say which vars they need")
+        wf = next(x for x in d["presets"] if x["name"] == "workday")
+        check(sorted(wf["needs"]) == ["site", "tenant", "wd"] and wf["optional"] == ["search"], f"workday needs/optional: {wf['needs']} {wf['optional']}")
+
+        # Runs are recorded: found jobs, or the error.
+        for n in ("Fake Co", "Down Co"):
+            http("/api/companies/run", {"name": n})
+        ok = wait_for(lambda: (c := co("Fake Co")) and c["run"] and c["run"]["found"] > 0 and c, 60, "Fake Co checked")
+        check(bool(ok) and ok["worst"] == "ok" and ok["jobs"]["jobs"] > 0, f"a working site: run and jobs recorded ({ok and ok['run']})")
+        down = wait_for(lambda: (c := co("Down Co")) and c["run"] and c["run"]["failures"] > 0 and c, 60, "Down Co failed")
+        check(bool(down) and down["worst"] == "error" and "500" in (down["run"]["error"] or ""), f"a failing site is reported: {down and down['run']['error']}")
+        s = companies()["summary"]
+        check(s["companies"] >= 3 and s["failing"] >= 2 and s["jobs"] > 0 and s["open"] > 0, f"summary: {s['companies']} companies, {s['failing']} failing, {s['jobs']} jobs")
+        st, r = http("/api/companies/run", {"name": "Bad Preset Co"})
+        check(st == 400, "a company with broken settings can't be run")
+
+        # Trying settings saves nothing.
+        st, t = http("/api/companies/test", {"json": json.dumps(site("Anything", "/site/jobs.json"))})
+        check(st == 200 and t["ok"] and t["jobs"] > 0 and t["sample"], f"trial scrape ({t.get('jobs')} jobs)")
+        st, t = http("/api/companies/test", {"json": "{ nope"})
+        check(st == 400, "trial refuses invalid JSON")
+        check(co("Anything") is None, "a trial adds nothing")
+
+        # Adding, renaming, duplicates, turning off, removing.
+        added = site("Added Co", "/site/jobs.json")
+        st, r = http("/api/companies", {"json": json.dumps(added)})
+        check(st == 200 and r["saved"] == "Added Co", f"company added ({st} {r})")
+        a = co("Added Co")
+        check(a and a["source"] == "app" and a["runRequested"], "added here, and checked right away")
+        got = wait_for(lambda: (c := co("Added Co")) and c["run"] and c,  60, "Added Co checked")
+        check(bool(got) and got["run"]["found"] > 0, "the added company was checked")
+        st, r = http("/api/companies", {"json": json.dumps(added)})
+        check(st == 400 and "already" in r["error"], "no two companies with one name")
+        st, r = http("/api/companies", {"name": "Added Co", "json": json.dumps({**added, "name": "Renamed Co"})})
+        check(st == 400 and "can't change" in r["error"], "a company's name can't change")
+        st, r = http("/api/companies", {"json": json.dumps({"name": "No Board Co", "preset": "greenhouse", "vars": {}})})
+        check(st == 400 and "board" in r["error"], f"a preset's missing var is refused: {r.get('error')}")
+        st, r = http("/api/companies/enable", {"name": "Fake Co", "enabled": False})
+        f = co("Fake Co")
+        check(st == 200 and not f["enabled"] and f["changedHere"] and f["source"] == "shipped" and f["nextRunUtc"] is None, "a file's company turned off here")
+        st, r = http("/api/companies/remove", {"name": "Fake Co"})
+        check(st == 200 and r["result"] == "reverted" and co("Fake Co")["enabled"], "undoing goes back to the file's settings")
+        st, r = http("/api/companies/remove", {"name": "Added Co"})
+        check(st == 200 and r["result"] == "removed" and co("Added Co") is None, "a company added here can be removed")
+        orphans = companies()["orphans"]
+        check(any(o["site"] == "Added Co" and o["jobs"] > 0 for o in orphans), "its jobs stay, listed as no longer set up")
+
+        # Finding the job board: a board URL, a careers page, and with (fake) AI.
+        st, r = http("/api/companies/find", {"company": "Stripe", "url": "https://boards.greenhouse.io/stripe"})
+        check(st == 200 and r["candidates"][0]["preset"] == "greenhouse" and r["candidates"][0]["vars"] == {"board": "stripe"}, "a board URL is recognized")
+        st, r = http("/api/companies/find", {"company": "Acme", "url": f"{FAKE}/careers/acme"})
+        check(st == 200 and any(c["vars"].get("board") == "acmefake" and c["source"] == "page" for c in r["candidates"]),
+              f"a careers page's job board link is found ({[c['vars'] for c in r['candidates']]})")
+        st, r = http("/api/companies/find-ai", {"company": "Globex"})
+        calls = http("/received", base=FAKE)[1]["calls"]
+        check(st == 200 and any(c["vars"].get("board") == "globexfake" and c["source"] == "ai" for c in r["candidates"]),
+              f"AI lookup leads to the board ({st} {r if st != 200 else [c['vars'] for c in r['candidates']]})")
+        check(calls.get("company_lookups") == 1 and calls.get("lookup_tools") == ["web_fetch_20260318", "web_search_20260318"],
+              f"one Claude request, with web search and fetch ({calls.get('lookup_tools')})")
+        check(st == 200 and r["costUsd"] and r["costUsd"] > 0.02, f"cost includes the searches ({r.get('costUsd')})")
+    finally:
+        stop(p)
+        stop(fakes)
+
+
 if __name__ == "__main__":
     what, scratch = sys.argv[1], os.path.abspath(sys.argv[2])
     os.makedirs(scratch, exist_ok=True)
@@ -818,5 +908,7 @@ if __name__ == "__main__":
         cmd_ha(scratch)
     elif what == "posting":
         cmd_posting(scratch)
+    elif what == "companies":
+        cmd_companies(scratch)
     print("FAILED: " + "; ".join(failures) if failures else "all checks passed")
     sys.exit(1 if failures else 0)

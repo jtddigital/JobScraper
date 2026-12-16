@@ -152,7 +152,7 @@ async function loadStats(resetBaseline = false) {
     chip("analyzed", s.analyzed, "analyzed", "Jobs with an AI analysis"),
     ...(s.applied ? [chip("applied", s.applied, "applied", "Jobs you marked as applied")] : []),
     ...(s.removed ? [chip("no longer posted", s.removed, "removed", "Jobs taken down from their sites (kept in the list, marked)")] : []),
-    chip("companies", s.companies, null),
+    chip("companies", s.companies, "companies", "The companies scraped: settings, problems, adding more"),
   ].join("");
 
   // The scraper keeps adding jobs while you look; offer a refresh instead of reshuffling the table under you.
@@ -166,6 +166,7 @@ async function loadStats(resetBaseline = false) {
 $("#stats").addEventListener("click", (e) => {
   const act = e.target.closest("[data-act]")?.dataset.act;
   if (!act) return;
+  if (act === "companies") { openCompanies(); return; }
   Object.assign(state, DEFAULTS, { pageSize: state.pageSize, f: { ...DEFAULT_FILTER, matches: [] } });
   if (act === "new") state.f.foundWithin = 1;
   if (act === "high") state.f.matches = ["High"];
@@ -283,6 +284,7 @@ function readControls() {
     companyNot: v("#cf-company-x"), location: v("#cf-location"), locationNot: v("#cf-location-x"), starred: v("#cf-star"),
     status: v("#cf-status"), foundWithin: v("#cf-found") === "" ? null : Number(v("#cf-found")),
   });
+  f.site = state.f.site ?? ""; // set by "Show its jobs" on the Companies screen; shown in the filter summary
   setPosted(f, v("#cf-posted"));
   // "custom" is an AI fit combination from a saved view that the list can't offer; it stays until another choice is made.
   if (v("#cf-fit") === "custom") Object.assign(f, { analyzed: state.f.analyzed, minResumeFit: state.f.minResumeFit, minContextFit: state.f.minContextFit });
@@ -756,7 +758,7 @@ $("#drawer").addEventListener("click", (e) => {
   if (act === "analyze") startAi({ kind: "analyze", keys: [d.Key], redo: Boolean(d.AnalyzedUtc) });
   if (act === "status") setStatus(d.Key, e.target.closest("[data-status]").dataset.status);
 });
-$("#scrim").addEventListener("click", () => { closeDrawer(); closeProfile(); closeAutomation(); closeSettings(); });
+$("#scrim").addEventListener("click", () => { closeDrawer(); closeProfile(); closeAutomation(); closeSettings(); closeCompanies(); });
 
 // ---------- AI runs ----------
 
@@ -1120,6 +1122,7 @@ function openProfile(tab) {
   if (tab) state.profileTab = tab;
   closeDrawer();
   closeAutomation();
+  closeCompanies();
   closeSettings();
   $("#profile").hidden = false;
   $("#scrim").hidden = false;
@@ -1585,6 +1588,7 @@ async function loadAutomation() {
 
 function openAutomation() {
   closeDrawer();
+  closeCompanies();
   closeProfile();
   closeSettings();
   $("#automation").hidden = false;
@@ -1600,7 +1604,7 @@ function closeAutomation() {
 }
 
 function syncScrim() {
-  $("#scrim").hidden = $("#drawer").hidden && $("#profile").hidden && $("#automation").hidden && $("#settings").hidden;
+  $("#scrim").hidden = $("#drawer").hidden && $("#profile").hidden && $("#automation").hidden && $("#settings").hidden && $("#companies-panel").hidden;
 }
 
 const dollars = (n) => (n == null ? "" : n < 0.01 ? "under $0.01" : `$${n.toFixed(2)}`);
@@ -2187,6 +2191,7 @@ async function loadSettings() {
 
 function openSettings() {
   closeDrawer();
+  closeCompanies();
   closeProfile();
   closeAutomation();
   $("#settings").hidden = false;
@@ -2533,6 +2538,438 @@ $("#modal").addEventListener("click", (e) => {
 
 $("#btn-export").addEventListener("click", openExport);
 
+// ---------- companies ----------
+
+// The Companies screen: the list (with a summary), one company's details and settings, and adding a company.
+const comp = { data: null, view: "list", name: null, q: "", show: "all", sort: "name", found: null, busy: false, hand: null };
+
+const PLATFORM_NAMES = { greenhouse: "Greenhouse", lever: "Lever", ashby: "Ashby", workday: "Workday", smartrecruiters: "SmartRecruiters",
+  workable: "Workable", bamboohr: "BambooHR", jobvite: "Jobvite", rippling: "Rippling", paylocity: "Paylocity", ukg: "UKG",
+  oracle: "Oracle", phenom: "Phenom", eightfold: "Eightfold", successfactors: "SuccessFactors", radancy: "Radancy",
+  json: "Custom (JSON)", html: "Custom (HTML)", custom: "Custom" };
+const platformName = (p) => PLATFORM_NAMES[p] ?? p ?? "Custom";
+const SOURCE_NAMES = { shipped: "built in", yours: "your sites folder", app: "added here" };
+
+function openCompanies() {
+  closeDrawer();
+  closeProfile();
+  closeAutomation();
+  closeSettings();
+  $("#companies-panel").hidden = false;
+  syncScrim();
+  if (!comp.data) $("#co-view").innerHTML = `<p class="muted">Loading…</p>`;
+  loadCompanies();
+  $("#companies-panel").focus();
+}
+
+function closeCompanies() {
+  $("#companies-panel").hidden = true;
+  syncScrim();
+}
+
+async function loadCompanies() {
+  try { comp.data = await api("api/companies"); } catch (e) { $("#co-view").innerHTML = `<p class="error">${esc(e.message)}</p>`; return; }
+  if (comp.view === "list") renderCompanyList();
+  else if (comp.view === "detail") renderCompanyDetail();
+}
+
+const companyByName = (name) => comp.data?.companies.find((c) => c.name.toLowerCase() === String(name).toLowerCase());
+
+function companyStatus(c) {
+  if (!c.enabled) return { cls: "off", text: "Off" };
+  if (c.worst === "error") return { cls: "error", text: c.error ? "Settings problem" : "Failing" };
+  if (c.worst === "warn") return { cls: "warn", text: "No jobs found" };
+  if (!c.lastRunUtc) return { cls: "info", text: "Not run yet" };
+  return { cls: "ok", text: "OK" };
+}
+
+function renderCompanyList() {
+  const d = comp.data;
+  if (!d) return;
+  const s = d.summary;
+  const card = (value, label, cls = "") => `<div class="co-card ${cls}"><b>${typeof value === "number" ? fmt(value) : value}</b><span>${label}</span></div>`;
+  const problems = d.fileErrors.length ? `<div class="callout warn"><b>Site files that couldn't be read:</b><ul>${d.fileErrors.map((f) =>
+    `<li><code>${esc(f.file)}</code>: ${esc(f.message)}</li>`).join("")}</ul></div>` : "";
+
+  let list = d.companies.filter((c) => {
+    const q = comp.q.trim().toLowerCase();
+    if (q && !`${c.name} ${c.company} ${c.preset ?? ""}`.toLowerCase().includes(q)) return false;
+    if (comp.show === "problems") return c.worst === "error" || c.worst === "warn";
+    if (comp.show === "off") return !c.enabled;
+    if (comp.show === "here") return c.source === "app" || c.changedHere;
+    if (comp.show.startsWith("p:")) return (c.preset ?? "custom") === comp.show.slice(2);
+    return true;
+  });
+  const rank = { error: 0, warn: 1, info: 2, ok: 3 };
+  const by = {
+    name: (a, b) => a.company.localeCompare(b.company),
+    jobs: (a, b) => (b.jobs?.open ?? 0) - (a.jobs?.open ?? 0),
+    new: (a, b) => (b.jobs?.new7d ?? 0) - (a.jobs?.new7d ?? 0),
+    high: (a, b) => (b.jobs?.high ?? 0) - (a.jobs?.high ?? 0),
+    problems: (a, b) => rank[a.worst] - rank[b.worst] || a.company.localeCompare(b.company),
+    run: (a, b) => String(b.lastRunUtc ?? "").localeCompare(String(a.lastRunUtc ?? "")),
+  }[comp.sort];
+  list = [...list].sort(by);
+
+  const platforms = s.platforms.map((p) => `<button type="button" class="chip" data-act="co-platform" data-p="${esc(p.preset)}"
+    aria-pressed="${comp.show === "p:" + p.preset}">${esc(platformName(p.preset))} <b>${fmt(p.count)}</b></button>`).join("");
+
+  $("#co-view").innerHTML = `
+    <div class="co-cards">
+      ${card(s.companies, `companies · ${fmt(s.on)} on${s.off ? `, ${fmt(s.off)} off` : ""}`)}
+      ${card(s.jobs, `jobs found · ${fmt(s.open)} still posted`)}
+      ${card(s.new24h, `new in 24 hours · ${fmt(s.new7d)} in 7 days`)}
+      ${card(s.high, "High title matches")}
+      ${card(s.applied, `applied · ${fmt(s.analyzed)} analyzed`)}
+      ${card(s.failing, "failing", s.failing ? "bad" : "")}
+      ${card(s.warnings, "found no jobs last run", s.warnings ? "warnc" : "")}
+      ${card(s.ranToday, "checked in the last 24 hours")}
+    </div>
+    <div class="co-platforms">${platforms}</div>
+    ${problems}
+    <div class="co-tools">
+      <input type="search" id="co-q" placeholder="Find a company" value="${esc(comp.q)}" aria-label="Find a company">
+      <select id="co-show" aria-label="Show">
+        <option value="all">All companies</option><option value="problems">With problems</option>
+        <option value="off">Turned off</option><option value="here">Added or changed here</option>
+        ${comp.show.startsWith("p:") ? `<option value="${esc(comp.show)}">${esc(platformName(comp.show.slice(2)))}</option>` : ""}
+      </select>
+      <select id="co-sort" aria-label="Sort">
+        <option value="name">Sort by name</option><option value="problems">Problems first</option><option value="jobs">Most jobs posted</option>
+        <option value="new">Most new (7 days)</option><option value="high">Most High matches</option><option value="run">Last checked</option>
+      </select>
+      <span class="spacer"></span>
+      <button type="button" class="btn primary" data-act="co-add">Add a company</button>
+    </div>
+    <p class="muted small">${fmt(list.length)} of ${fmt(d.companies.length)} shown. Select a company for its settings, problems and jobs.</p>
+    <table class="co-table">
+      <thead><tr><th>Company</th><th>Status</th><th class="num">Posted</th><th class="num">New 7d</th><th class="num">High</th><th class="num">All jobs</th><th>Last checked</th><th>Next</th></tr></thead>
+      <tbody>${list.map((c) => {
+        const st = companyStatus(c);
+        const issue = c.issues.find((i) => i.level !== "info");
+        return `<tr class="co-row${c.enabled ? "" : " off"}" data-name="${esc(c.name)}" tabindex="0">
+          <td><b>${esc(c.company)}</b>${c.company !== c.name ? ` <span class="muted small">(${esc(c.name)})</span>` : ""}
+            <span class="tag">${esc(platformName(c.preset))}</span>${c.source === "app" ? `<span class="tag">added here</span>` : c.changedHere ? `<span class="tag">changed here</span>` : ""}
+            ${issue ? `<div class="co-issue ${issue.level}">${esc(issue.text)}</div>` : ""}</td>
+          <td><span class="dot ${st.cls}"></span>${st.text}</td>
+          <td class="num">${fmt(c.jobs?.open ?? 0)}</td><td class="num">${fmt(c.jobs?.new7d ?? 0)}</td><td class="num">${fmt(c.jobs?.high ?? 0)}</td>
+          <td class="num">${fmt(c.jobs?.jobs ?? 0)}</td>
+          <td>${c.lastRunUtc ? esc(ago(c.lastRunUtc)) + (c.run?.found != null && !c.run.failures ? `<div class="muted small">${fmt(c.run.found)} listed</div>` : "") : `<span class="muted">never</span>`}</td>
+          <td class="muted">${c.runRequested ? "now" : c.nextRunUtc ? esc(whenNext(c.nextRunUtc)) : "—"}</td></tr>`;
+      }).join("") || `<tr><td colspan="8" class="muted">No companies match.</td></tr>`}</tbody>
+    </table>
+    ${d.orphans.length ? `<section class="section"><h3>Jobs from companies no longer set up</h3>
+      <p class="muted small">Their jobs stay in the list. Add the company again under the same name to check it again.</p>
+      <ul>${d.orphans.map((o) => `<li>${esc(o.site)}: ${fmt(o.jobs)} jobs (${fmt(o.open)} still posted)</li>`).join("")}</ul></section>` : ""}`;
+  $("#co-show").value = comp.show;
+  $("#co-sort").value = comp.sort;
+}
+
+function whenNext(iso) {
+  const ms = new Date(iso) - Date.now();
+  if (ms <= 60000) return "soon";
+  const m = Math.round(ms / 60000);
+  return m < 60 ? `in ${m} min` : m < 48 * 60 ? `in ${Math.round(m / 60)} h` : `in ${Math.round(m / 1440)} days`;
+}
+
+function showCompany(name) {
+  comp.view = "detail";
+  comp.name = name;
+  comp.trial = null;
+  renderCompanyDetail();
+  $("#companies-panel").scrollTop = 0;
+}
+
+function renderCompanyDetail() {
+  const c = companyByName(comp.name);
+  if (!c) { comp.view = "list"; renderCompanyList(); return; }
+  const st = companyStatus(c);
+  const j = c.jobs ?? {};
+  const r = c.run;
+  const where = c.source === "app" ? "Added on this screen" + (c.changedHere ? "" : "")
+    : `From ${c.source === "yours" ? "your sites folder" : "the built-in sites"}${c.file ? `: <code>${esc(c.file)}</code>` : ""}` +
+      (c.changedHere ? ". Changed on this screen (these settings replace the file's)" : "");
+  const fact = (label, value) => `<div><span class="muted small">${label}</span><div>${value}</div></div>`;
+  const draft = comp.draft?.name === c.name ? comp.draft.json : c.json;
+  $("#co-view").innerHTML = `
+    <p><button type="button" class="link" data-act="co-back">‹ All companies</button></p>
+    <h3 style="margin:0 0 4px"><span class="dot ${st.cls}"></span>${esc(c.company)} <span class="tag">${esc(platformName(c.preset))}</span></h3>
+    <p class="muted small">${where}.</p>
+    ${c.issues.map((i) => `<div class="co-issue ${i.level}">${esc(i.text)}</div>`).join("")}
+    <div class="co-actions">
+      <label class="switch" title="${c.enabled ? "Turn off" : "Turn on"}"><input type="checkbox" id="co-enabled" role="switch"${c.enabled ? " checked" : ""}><span class="slider" aria-hidden="true"></span><span class="sr">Check this company for jobs</span></label>
+      <span>${c.enabled ? "Checked for jobs" : "Not checked (turned off)"}</span>
+      <span class="spacer"></span>
+      <button type="button" class="btn sm" data-act="co-run"${c.enabled && !c.error ? "" : " disabled"}>${c.runRequested ? "Starting…" : "Check now"}</button>
+      <button type="button" class="btn sm" data-act="co-jobs"${j.jobs ? "" : " disabled"}>Show its jobs</button>
+      ${c.source === "app" ? `<button type="button" class="btn ghost sm danger" data-act="co-remove">Remove</button>`
+        : c.changedHere ? `<button type="button" class="btn ghost sm" data-act="co-remove">Undo changes made here</button>` : ""}
+    </div>
+    <section class="section"><h3>Jobs</h3><div class="co-grid">
+      ${fact("Still posted", fmt(j.open ?? 0))}${fact("All found", fmt(j.jobs ?? 0))}${fact("New in 24 hours / 7 days", `${fmt(j.new24h ?? 0)} / ${fmt(j.new7d ?? 0)}`)}
+      ${fact("High title matches", fmt(j.high ?? 0))}${fact("Applied / analyzed", `${fmt(j.applied ?? 0)} / ${fmt(j.analyzed ?? 0)}`)}
+      ${fact("Last new job", j.lastFoundUtc ? esc(ago(j.lastFoundUtc)) : "—")}
+      ${j.companies > 1 ? fact("Companies in its listing", fmt(j.companies)) : ""}
+    </div></section>
+    <section class="section"><h3>Checking</h3><div class="co-grid">
+      ${fact("Every", `${fmt(c.intervalMinutes)} minutes`)}
+      ${fact("Last checked", c.lastRunUtc ? esc(new Date(c.lastRunUtc).toLocaleString()) : "never")}
+      ${fact("Next", c.runRequested ? "within a minute" : c.nextRunUtc ? esc(new Date(c.nextRunUtc).toLocaleString()) : "—")}
+      ${r ? fact("Last run", r.failures ? `<span class="co-issue error">failed</span>` : `${fmt(r.found)} jobs listed${r.listed > r.found ? ` (${fmt(r.listed)} before its filters)` : ""}, ${fmt(r.added)} new`) : ""}
+      ${r?.ms != null ? fact("Took", `${(r.ms / 1000).toFixed(1)} s`) : ""}
+      ${r?.lastOkUtc ? fact("Last worked", esc(ago(r.lastOkUtc))) : ""}
+      ${r?.error ? fact("Last error", `<span class="small">${esc(r.error)}${r.errorUtc ? ` <span class="muted">(${esc(ago(r.errorUtc))})</span>` : ""}</span>`) : ""}
+    </div></section>
+    <section class="section"><h3>Settings</h3>
+      <p class="muted small">The site's settings, as in a site file: usually a <code>preset</code> (the job platform) and its <code>vars</code>.
+        You can also set <code>intervalMinutes</code> (how often it's checked), <code>filters</code> (e.g. <code>{"titleInclude": ["software"]}</code>)
+        and anything the preset has. Saving keeps them in JobScraper's database${c.source === "app" ? "" : "; the file isn't changed"}.
+        ${presetHint(c.preset)}</p>
+      <textarea id="co-json" class="co-json" spellcheck="false" aria-label="Settings (JSON)">${esc(draft)}</textarea>
+      <div class="co-actions">
+        <button type="button" class="btn primary sm" data-act="co-save">Save settings</button>
+        <button type="button" class="btn sm" data-act="co-test">Try these settings</button>
+        <span class="muted small">Trying reads the site once and saves nothing.</span>
+      </div>
+      <div id="co-trial" class="co-trial">${comp.trial ? trialHtml(comp.trial) : ""}</div>
+    </section>`;
+}
+
+function presetHint(preset) {
+  const p = comp.data?.presets.find((x) => x.name === preset);
+  return p?.hint ? `<br><b>${esc(platformName(p.name))}:</b> ${esc(p.hint)}` : "";
+}
+
+function trialHtml(t) {
+  if (t.pending) return `<p class="muted">Reading the site…</p>`;
+  if (!t.ok) return `<div class="callout warn">Didn't work: ${esc(t.error ?? "unknown error")}</div>`;
+  return `<div class="callout${t.jobs ? "" : " warn"}"><b>${t.jobs ? `Works: ${t.complete ? "" : "at least "}${fmt(t.jobs)} jobs` : esc(t.error)}</b>
+    <span class="muted small">(${(t.ms / 1000).toFixed(1)} s)</span>
+    ${t.sample.length ? `<ul class="sample">${t.sample.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>` : ""}</div>`;
+}
+
+async function companyCall(path, body, done) {
+  try {
+    const r = await api(path, body);
+    if (done) toast(typeof done === "function" ? done(r) : done);
+    await loadCompanies();
+    return r;
+  } catch (e) {
+    toast(e.message, true);
+    return null;
+  }
+}
+
+// ---------- adding a company ----------
+
+function showAddCompany() {
+  comp.view = "add";
+  comp.found = null;
+  comp.hand = null;
+  renderAddCompany();
+  $("#co-name").focus();
+}
+
+function renderAddCompany() {
+  const presets = comp.data?.presets ?? [];
+  const f = comp.found;
+  $("#co-view").innerHTML = `
+    <p><button type="button" class="link" data-act="co-back">‹ All companies</button></p>
+    <h3 style="margin:0 0 8px">Add a company</h3>
+    <div class="co-grid">
+      <label class="field"><span>Company name</span><input type="text" id="co-name" maxlength="100" autocomplete="off" value="${esc(comp.addName ?? "")}"></label>
+      <label class="field"><span>Careers page or job board URL <span class="muted">(optional)</span></span>
+        <input type="url" id="co-url" autocomplete="off" placeholder="https://boards.greenhouse.io/acme" value="${esc(comp.addUrl ?? "")}"></label>
+    </div>
+    <div class="co-actions">
+      <button type="button" class="btn primary" data-act="co-find"${comp.busy ? " disabled" : ""}>Find the job board</button>
+      <button type="button" class="btn" data-act="co-find-ai"${comp.busy ? " disabled" : ""}>Find with AI</button>
+      <button type="button" class="btn ghost" data-act="co-hand">Set it up by hand</button>
+    </div>
+    <p class="muted small"><b>Find the job board</b> (free) recognizes a job board's URL, reads a careers page for links to its job board,
+      or tries the company's name on Greenhouse, Lever and Ashby. <b>Find with AI</b> has Claude search the web for the company's careers page
+      and job board (one request with web search, usually a few cents, using the model in Settings). Either way, every
+      board found is tried before you add it.</p>
+    <div id="co-found">${f ? foundHtml(f) : ""}</div>
+    <div id="co-handbox">${comp.hand ? handHtml(presets) : ""}</div>`;
+}
+
+function foundHtml(f) {
+  if (f.pending) return `<p class="muted">${esc(f.pending)}</p>`;
+  const ai = f.ai ? `<div class="callout small">${f.careersUrl ? `Careers page: <a href="${esc(f.careersUrl)}" target="_blank" rel="noopener">${esc(f.careersUrl)}</a><br>` : ""}
+    ${f.boards?.length ? `Claude found: ${f.boards.map((b) => `${esc(b.platform)} <span class="muted">(${esc(b.url)})</span>`).join("; ")}<br>` : ""}
+    ${f.notes ? `${esc(f.notes)}<br>` : ""}<span class="muted">Cost: ${esc(dollars(f.costUsd) || "unknown")} (${esc(f.model)})</span></div>` : "";
+  if (!f.candidates.length) return ai + `<div class="callout warn">No job board found. Paste the URL of the page that lists the jobs and try again, or set it up by hand.</div>`;
+  return ai + `<ul class="co-cands">${f.candidates.map((c, i) => {
+    const vars = Object.entries(c.vars).map(([k, v]) => `${esc(k)}: <code>${esc(v)}</code>`).join(", ");
+    const good = c.trial.ok && c.trial.jobs > 0;
+    return `<li class="co-cand${good ? " ok" : ""}">
+      <b>${esc(platformName(c.preset))}</b> · ${vars}
+      <span class="muted small">· ${{ url: "from the URL", page: "linked from the page", guess: "guessed from the name", ai: "found by Claude" }[c.source] ?? esc(c.source)}</span>
+      ${trialHtml(c.trial)}
+      <div class="co-actions"><button type="button" class="btn sm${good ? " primary" : ""}" data-act="co-add-cand" data-i="${i}"${c.trial.ok ? "" : " disabled"}>Add this</button>
+        <button type="button" class="btn ghost sm" data-act="co-edit-cand" data-i="${i}">Adjust by hand</button></div>
+      ${c.source === "guess" && good ? `<p class="muted small">A guessed name can belong to another company with the same name: check the jobs above are theirs.</p>` : ""}
+    </li>`;
+  }).join("")}</ul>`;
+}
+
+function handHtml(presets) {
+  const h = comp.hand;
+  const p = presets.find((x) => x.name === h.preset);
+  const vars = p ? [...p.needs, ...p.optional] : [];
+  return `<section class="section"><h3>Set it up by hand</h3>
+    <div class="co-grid">
+      <label class="field"><span>Job platform</span><select id="co-preset">
+        ${presets.map((x) => `<option value="${esc(x.name)}"${x.name === h.preset ? " selected" : ""}>${esc(platformName(x.name))}</option>`).join("")}
+        <option value="__json"${h.preset === "__json" ? " selected" : ""}>Other: write the settings (JSON)</option></select></label>
+      ${vars.map((v) => `<label class="field"><span>${esc(v)}${p.optional.includes(v) ? ` <span class="muted">(optional)</span>` : ""}</span>
+        <input type="text" class="co-var" data-var="${esc(v)}" value="${esc(h.vars[v] ?? "")}" autocomplete="off"></label>`).join("")}
+    </div>
+    ${p?.hint ? `<p class="muted small">${esc(p.hint)}</p>` : ""}
+    <label class="field"><span>Settings (JSON)</span><textarea id="co-hand-json" class="co-json" spellcheck="false">${esc(handJson())}</textarea></label>
+    <div class="co-actions"><button type="button" class="btn sm" data-act="co-hand-test">Try it</button>
+      <button type="button" class="btn primary sm" data-act="co-hand-add">Add</button></div>
+    <div id="co-hand-trial">${h.trial ? trialHtml(h.trial) : ""}</div></section>`;
+}
+
+function handJson() {
+  const h = comp.hand;
+  if (h.preset === "__json" || h.json != null) return h.json ?? JSON.stringify({ name: comp.addName || "", company: comp.addName || "", type: "json",
+    request: { url: "https://example.com/api/jobs" }, items: "jobs", fields: { id: "id", title: "title", location: "location", url: "url" } }, null, 2);
+  const vars = Object.fromEntries(Object.entries(h.vars).filter(([, v]) => v.trim() !== "").map(([k, v]) => [k, v.trim()]));
+  return JSON.stringify({ name: comp.addName || "", company: comp.addName || "", preset: h.preset, vars }, null, 2);
+}
+
+function readAddInputs() {
+  comp.addName = $("#co-name")?.value.trim() ?? comp.addName;
+  comp.addUrl = $("#co-url")?.value.trim() ?? comp.addUrl;
+}
+
+async function findBoard(ai) {
+  readAddInputs();
+  if (!comp.addName) { toast("Enter the company's name first.", true); $("#co-name").focus(); return; }
+  comp.busy = true;
+  comp.found = { pending: ai ? "Claude is searching the web for the job board, then each one found is tried… (up to a couple of minutes)"
+    : "Looking for the job board and trying what's found…" };
+  renderAddCompany();
+  try {
+    const r = await api(ai ? "api/companies/find-ai" : "api/companies/find", { company: comp.addName, url: comp.addUrl });
+    comp.found = { ...r, ai };
+  } catch (e) {
+    comp.found = null;
+    toast(e.message, true);
+  } finally {
+    comp.busy = false;
+    if (comp.view === "add") renderAddCompany();
+  }
+}
+
+async function addCompany(json) {
+  const r = await companyCall("api/companies", { json }, (x) => `Added “${x.saved}”. It's checked for jobs within a minute.`);
+  if (r) { comp.addName = comp.addUrl = ""; showCompany(r.saved); }
+}
+
+$("#companies-panel").addEventListener("click", async (e) => {
+  const t = e.target.closest("[data-act]");
+  const act = t?.dataset.act;
+  const row = e.target.closest("tr.co-row");
+  if (!act && row) { showCompany(row.dataset.name); return; }
+  if (!act) return;
+  const c = comp.name ? companyByName(comp.name) : null;
+  if (act === "close-companies") closeCompanies();
+  if (act === "co-back") { comp.view = "list"; comp.draft = null; renderCompanyList(); }
+  if (act === "co-add") showAddCompany();
+  if (act === "co-platform") { const v = "p:" + t.dataset.p; comp.show = comp.show === v ? "all" : v; renderCompanyList(); }
+  if (act === "co-run" && c) await companyCall("api/companies/run", { name: c.name }, `Checking “${c.company}” within a minute. Its results show here when it's done.`);
+  if (act === "co-jobs" && c) {
+    Object.assign(state, { f: { ...DEFAULT_FILTER, matches: [], site: c.name }, viewId: null });
+    closeCompanies();
+    reload();
+  }
+  if (act === "co-remove" && c) {
+    const msg = c.source === "app" ? `Remove “${c.company}”? It's no longer checked; the jobs already found stay in the list.`
+      : `Undo the changes made here to “${c.company}”? It goes back to the settings in ${c.file ?? "its file"}.`;
+    if (!confirm(msg)) return;
+    const r = await companyCall("api/companies/remove", { name: c.name }, (x) => x.result === "removed" ? "Removed." : "Back to the file's settings.");
+    if (r?.result === "removed") { comp.view = "list"; renderCompanyList(); }
+  }
+  if (act === "co-save" && c) {
+    const json = $("#co-json").value;
+    comp.draft = { name: c.name, json };
+    const r = await companyCall("api/companies", { name: c.name, json }, "Settings saved. They're used from the next check.");
+    if (r) comp.draft = null;
+    renderCompanyDetail();
+  }
+  if (act === "co-test") {
+    comp.draft = c ? { name: c.name, json: $("#co-json").value } : null;
+    comp.trial = { pending: true };
+    $("#co-trial").innerHTML = trialHtml(comp.trial);
+    try { comp.trial = await api("api/companies/test", { json: $("#co-json").value }); } catch (err) { comp.trial = { ok: false, error: err.message }; }
+    if (comp.view === "detail") $("#co-trial").innerHTML = trialHtml(comp.trial);
+  }
+  if (act === "co-find") findBoard(false);
+  if (act === "co-find-ai") findBoard(true);
+  if (act === "co-add-cand") await addCompany(comp.found.candidates[Number(t.dataset.i)].json);
+  if (act === "co-edit-cand" || act === "co-hand") {
+    readAddInputs();
+    const cand = act === "co-edit-cand" ? comp.found.candidates[Number(t.dataset.i)] : null;
+    comp.hand = { preset: cand?.preset ?? comp.data?.presets[0]?.name ?? "__json", vars: { ...(cand?.vars ?? {}) }, json: null, trial: null };
+    renderAddCompany();
+    $("#co-handbox").scrollIntoView({ behavior: "smooth", block: "start" });
+  }
+  if (act === "co-hand-test") {
+    comp.hand.json = $("#co-hand-json").value;
+    comp.hand.trial = { pending: true };
+    $("#co-hand-trial").innerHTML = trialHtml(comp.hand.trial);
+    try { comp.hand.trial = await api("api/companies/test", { json: comp.hand.json }); } catch (err) { comp.hand.trial = { ok: false, error: err.message }; }
+    $("#co-hand-trial").innerHTML = trialHtml(comp.hand.trial);
+  }
+  if (act === "co-hand-add") await addCompany($("#co-hand-json").value);
+});
+
+$("#companies-panel").addEventListener("keydown", (e) => {
+  const row = e.target.closest("tr.co-row");
+  if (row && e.key === "Enter") showCompany(row.dataset.name);
+  if (e.target.id === "co-name" && e.key === "Enter") findBoard(false);
+});
+
+$("#companies-panel").addEventListener("input", (e) => {
+  if (e.target.id === "co-q") {
+    comp.q = e.target.value;
+    clearTimeout(comp.qTimer);
+    comp.qTimer = setTimeout(() => { renderCompanyList(); const q = $("#co-q"); q.focus(); q.setSelectionRange(q.value.length, q.value.length); }, 200);
+  }
+  if (e.target.classList.contains("co-var")) {
+    comp.hand.vars[e.target.dataset.var] = e.target.value;
+    comp.hand.json = null;
+    $("#co-hand-json").value = handJson();
+  }
+  if (e.target.id === "co-hand-json") comp.hand.json = e.target.value;
+  if (e.target.id === "co-name" || e.target.id === "co-url") readAddInputs();
+});
+
+$("#companies-panel").addEventListener("change", async (e) => {
+  if (e.target.id === "co-show") { comp.show = e.target.value; renderCompanyList(); }
+  if (e.target.id === "co-sort") { comp.sort = e.target.value; renderCompanyList(); }
+  if (e.target.id === "co-preset") {
+    comp.hand = { preset: e.target.value, vars: {}, json: null, trial: null };
+    renderAddCompany();
+  }
+  if (e.target.id === "co-enabled") {
+    const c = companyByName(comp.name);
+    const on = e.target.checked;
+    const r = await companyCall("api/companies/enable", { name: c.name, enabled: on }, on ? `“${c.company}” is checked for jobs again.` : `“${c.company}” is turned off.`);
+    if (!r) e.target.checked = !on;
+    renderCompanyDetail();
+  }
+});
+
+$("#btn-companies").addEventListener("click", openCompanies);
+
+// While the screen is open, keep its runs current.
+setInterval(() => { if (!$("#companies-panel").hidden && comp.view !== "add") loadCompanies(); }, 15000);
+
 // ---------- keyboard ----------
 
 document.addEventListener("keydown", (e) => {
@@ -2542,6 +2979,7 @@ document.addEventListener("keydown", (e) => {
     else if (!$("#profile").hidden) closeProfile();
     else if (!$("#automation").hidden) closeAutomation();
     else if (!$("#settings").hidden) closeSettings();
+    else if (!$("#companies-panel").hidden) closeCompanies();
     else if (!$("#drawer").hidden) closeDrawer();
   }
   if (e.key === "/" && !["INPUT", "SELECT", "TEXTAREA"].includes(document.activeElement?.tagName)) {

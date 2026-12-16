@@ -19,7 +19,7 @@ lock = threading.Lock()
 received = []
 dropped = set()
 calls = {"site": int(sys.argv[2]) if len(sys.argv) > 2 else 0, "claude": 0, "titles": 0, "models": 0, "postings": 0, "refused": 0,
-         "analyses": 0, "last_posting": None}
+         "analyses": 0, "last_posting": None, "company_lookups": 0}
 blocked = {"on": False}
 seen_keys = {"messages": None, "models": None}  # sha256 of the last API key seen, never the key itself
 TITLES = ["Senior IT Systems Engineer", "Validation Manager", "Lab Technician", "Veeva Vault Administrator",
@@ -88,6 +88,14 @@ class Handler(BaseHTTPRequestHandler):
             jobs = [{"id": f"fake-{i}", "title": TITLES[i % len(TITLES)] + (f" {i // len(TITLES) + 1}" if i >= len(TITLES) else ""),
                      "location": "Remote", "url": f"{base}{i}"} for i in range(n) if i not in dropped]
             return self.send(200, {"jobs": jobs})
+        if self.path.startswith("/careers/"):
+            # A company's careers page that links to its job board (for the Companies screen's board finder).
+            name = self.path.split("/")[2].split("?")[0]
+            html = (f'<html><body><h1>Careers at {name}</h1><a href="/about">About</a>'
+                    f'<a href="https://boards.greenhouse.io/{name}fake">See open positions</a></body></html>')
+            return self.send(200, html.encode(), "text/html")
+        if self.path.startswith("/site/broken"):
+            return self.send(500, {"error": "fake outage"})
         if self.path.startswith("/block-postings"):
             blocked["on"] = "on=1" in self.path
             return self.send(200, {"blocked": blocked["on"]})
@@ -128,6 +136,26 @@ class Handler(BaseHTTPRequestHandler):
         if self.path.startswith("/v1/messages"):
             req = json.loads(raw)
             texts = [b.get("text", "") for m in req.get("messages", []) for b in (m.get("content") if isinstance(m.get("content"), list) else [])]
+            lookup = next((t for t in texts if t.startswith("Company to find:")), None)
+            if lookup is not None:
+                # Add a company with AI: the careers page Claude "found" (served above), which links to the job board.
+                name = lookup.split(":", 1)[1].strip().split("\n")[0].lower().replace(" ", "")
+                host = self.headers.get("Host")
+                answer = {"website": f"https://{name}.example", "careers_url": f"http://{host}/careers/{name}",
+                          "boards": [{"url": f"http://{host}/careers/{name}", "platform": "Greenhouse", "evidence": "linked from the careers page"}],
+                          "notes": "Test lookup."}
+                with lock:
+                    calls["claude"] += 1
+                    calls["company_lookups"] += 1
+                    calls["lookup_tools"] = sorted(t.get("type", "") for t in req.get("tools", []))
+                    seen_keys["messages"] = self.key_hash()
+                return self.send(200, {
+                    "id": "msg_test", "type": "message", "role": "assistant", "model": req.get("model"),
+                    "content": [{"type": "text", "text": json.dumps(answer), "citations": None}],
+                    "stop_reason": "end_turn", "stop_sequence": None,
+                    "usage": {"input_tokens": 5000, "output_tokens": 400, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0,
+                              "server_tool_use": {"web_search_requests": 2, "web_fetch_requests": 1}},
+                })
             posting = next((t for t in texts if "<posting>" in t), None)
             if posting is not None:
                 # A posting analysis, in the shape of the analysis schema; the salary is a range to estimate from.

@@ -1,0 +1,173 @@
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using JobScraper.Companies;
+using JobScraper.Templates;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Routing;
+using Microsoft.Extensions.Options;
+
+namespace JobScraper.Web;
+
+public sealed record CompanySaveRequest(string? Name, string? Json);
+public sealed record CompanyNameRequest(string? Name, bool? Enabled);
+public sealed record CompanyTestRequest(string? Json);
+public sealed record CompanyFindRequest(string? Company, string? Url, string? Hint);
+public sealed record Issue(string Level, string Text);
+
+/// <summary>The Companies screen: every configured company with its settings, jobs and last runs; adding and changing them.</summary>
+public static class CompaniesApi
+{
+    private static readonly JsonSerializerOptions Pretty = new() { WriteIndented = true };
+
+    public static void Map(RouteGroupBuilder api)
+    {
+        api.MapGet("/companies", (SiteCatalog catalog, SiteHealth health, IOptions<ScraperOptions> o) => Results.Ok(List(catalog, health, o.Value)));
+
+        api.MapPost("/companies", (SiteCatalog catalog, CompanySaveRequest req) => Change(() =>
+        {
+            var raw = Parse(req.Json);
+            var saved = catalog.Save(raw, string.IsNullOrWhiteSpace(req.Name) ? null : req.Name);
+            if (string.IsNullOrWhiteSpace(req.Name) && saved.Enabled) catalog.RequestRun(saved.Name); // a new company: its first run now
+            return new { saved = saved.Name };
+        }));
+        api.MapPost("/companies/enable", (SiteCatalog catalog, CompanyNameRequest req) =>
+            Change(() => new { saved = catalog.SetEnabled(req.Name ?? "", req.Enabled ?? true).Name }));
+        api.MapPost("/companies/remove", (SiteCatalog catalog, CompanyNameRequest req) =>
+            Change(() => new { result = catalog.Remove(req.Name ?? "") ?? throw new CompanyException("Nothing was saved here for that company.") }));
+        api.MapPost("/companies/run", (SiteCatalog catalog, CompanyNameRequest req) => Change(() =>
+        {
+            var e = catalog.Load().Find(req.Name ?? "") ?? throw new CompanyException("That company no longer exists.");
+            if (e.Template is null) throw new CompanyException("Fix its settings first: " + e.Error);
+            if (!e.Enabled) throw new CompanyException("It's turned off; turn it on first.");
+            catalog.RequestRun(e.Name);
+            return new { requested = e.Name };
+        }));
+
+        api.MapPost("/companies/test", async (BoardFinder finder, CompanyTestRequest req, CancellationToken ct) =>
+        {
+            try
+            {
+                return Results.Ok(await finder.TrialAsync(Parse(req.Json), ct));
+            }
+            catch (CompanyException ex)
+            {
+                return Results.BadRequest(new { error = ex.Message });
+            }
+        });
+
+        // Free: a job-board URL, a careers page to read, or guessed board names.
+        api.MapPost("/companies/find", async (BoardFinder finder, CompanyFindRequest req, CancellationToken ct) =>
+        {
+            var company = (req.Company ?? "").Trim();
+            if (company.Length == 0) return Results.BadRequest(new { error = "Enter the company's name." });
+            var found = await finder.FindAsync(company, req.Url, ct);
+            return Results.Ok(new { candidates = found.Select(c => Candidate(company, c)) });
+        });
+
+        // With AI: Claude searches the web for the job board; its URLs are checked the same way.
+        api.MapPost("/companies/find-ai", async (CompanyAi ai, CompanyFindRequest req, CancellationToken ct) =>
+        {
+            var company = (req.Company ?? "").Trim();
+            if (company.Length == 0) return Results.BadRequest(new { error = "Enter the company's name." });
+            try
+            {
+                var r = await ai.FindAsync(company, req.Hint ?? req.Url, ct);
+                return Results.Ok(new
+                {
+                    website = r.Lookup.Website, careersUrl = r.Lookup.CareersUrl, notes = r.Lookup.Notes, boards = r.Lookup.Boards,
+                    costUsd = r.CostUsd, model = r.Model, candidates = r.Candidates.Select(c => Candidate(company, c)),
+                });
+            }
+            catch (CompanyException ex)
+            {
+                return Results.BadRequest(new { error = ex.Message });
+            }
+        });
+    }
+
+    private static object Candidate(string company, CheckedCandidate c) => new
+    {
+        preset = c.Candidate.Preset, vars = c.Candidate.Vars, source = c.Candidate.Source, url = c.Candidate.Url,
+        json = BoardFinder.SiteObject(company, c.Candidate).ToJsonString(Pretty), trial = c.Trial,
+    };
+
+    private static JsonObject Parse(string? json)
+    {
+        try
+        {
+            return TemplateLoader.ParseSiteObject(json ?? "");
+        }
+        catch (Exception ex) when (ex is JsonException or InvalidDataException or InvalidOperationException)
+        {
+            throw new CompanyException("The settings aren't valid JSON: " + ex.Message);
+        }
+    }
+
+    private static IResult Change(Func<object> change)
+    {
+        try
+        {
+            return Results.Ok(change());
+        }
+        catch (CompanyException ex)
+        {
+            return Results.BadRequest(new { error = ex.Message });
+        }
+    }
+
+    private static object List(SiteCatalog catalog, SiteHealth health, ScraperOptions o)
+    {
+        var snapshot = catalog.Load();
+        var stats = health.JobStats();
+        var runs = health.Runs();
+        var schedule = health.Schedule();
+        var now = DateTime.UtcNow;
+
+        var companies = snapshot.Entries.Select(e =>
+        {
+            stats.TryGetValue(e.Name, out var st);
+            runs.TryGetValue(e.Name, out var run);
+            schedule.TryGetValue(e.Name, out var sch);
+            var interval = Math.Max(1, e.Template?.IntervalMinutes ?? e.IntervalMinutes ?? o.DefaultIntervalMinutes);
+            var issues = new List<Issue>();
+            if (e.Error is not null) issues.Add(new Issue("error", "Its settings have a problem: " + e.Error));
+            if (run is { Failures: > 0 })
+                issues.Add(new Issue("error", $"Last run failed{(run.Failures > 1 ? $" ({run.Failures} times in a row)" : "")}: {run.Error}"));
+            else if (e.Enabled && run is { Found: 0 })
+                issues.Add(new Issue("warn", run.Listed > 0
+                    ? $"Its last run listed {run.Listed} jobs, but its filters kept none."
+                    : "Its last run found no jobs: the site may have changed, or has no openings."));
+            if (run is { Failures: 0, Complete: false })
+                issues.Add(new Issue("info", "The listing stopped at its page limit, so some jobs may be missed (pagination.maxPages)."));
+            if (e.Enabled && e.Template is not null && run is null && sch.Last is null)
+                issues.Add(new Issue("info", "Not run yet."));
+            return new
+            {
+                name = e.Name, company = e.Company ?? e.Name, preset = e.Preset ?? (e.Template is { } t ? t.Type : null), enabled = e.Enabled,
+                intervalMinutes = interval, source = e.Source, file = e.File, changedHere = e.ChangedHere, error = e.Error,
+                json = e.Raw.ToJsonString(Pretty), runRequested = catalog.RunRequested(e.Name),
+                jobs = st, run, nextRunUtc = e.Enabled ? sch.Next : null, lastRunUtc = run?.LastRunUtc ?? sch.Last,
+                issues, worst = issues.Count == 0 ? "ok" : issues.Any(i => i.Level == "error") ? "error"
+                    : issues.Any(i => i.Level == "warn") ? "warn" : "info",
+            };
+        }).ToList();
+
+        var configured = snapshot.Entries.Select(e => e.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var orphans = stats.Where(kv => !configured.Contains(kv.Key))
+            .Select(kv => new { site = kv.Key, jobs = kv.Value.Jobs, open = kv.Value.Open, lastFoundUtc = kv.Value.LastFoundUtc }).OrderBy(x => x.site).ToList();
+
+        long Sum(Func<SiteJobStats, long> f) => stats.Values.Sum(f);
+        var summary = new
+        {
+            companies = companies.Count, on = companies.Count(c => c.enabled), off = companies.Count(c => !c.enabled),
+            failing = companies.Count(c => c.worst == "error"), warnings = companies.Count(c => c.worst == "warn"),
+            jobs = Sum(s => s.Jobs), open = Sum(s => s.Open), new24h = Sum(s => s.New24h), new7d = Sum(s => s.New7d), high = Sum(s => s.High),
+            applied = Sum(s => s.Applied), analyzed = Sum(s => s.Analyzed),
+            ranToday = runs.Values.Count(r => r.LastRunUtc > now.AddDays(-1)),
+            platforms = companies.GroupBy(c => c.preset ?? "custom").Select(g => new { preset = g.Key, count = g.Count() }).OrderByDescending(x => x.count),
+            defaultIntervalMinutes = o.DefaultIntervalMinutes,
+        };
+        return new { summary, companies, orphans, fileErrors = snapshot.FileErrors, presets = catalog.Presets() };
+    }
+}

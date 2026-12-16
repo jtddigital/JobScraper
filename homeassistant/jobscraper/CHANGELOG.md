@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.0.7
+
+- New **Companies** screen: every company checked, with a summary (jobs, new jobs, High matches, problems, platforms),
+  each company's status, jobs, last run and errors, and its settings to change, try and save. Check a company now,
+  turn it off, or show its jobs.
+- Add a company: from a job board or careers page URL, by trying the name on common job boards, with AI (Claude
+  searches the web for the job board), or by hand. Every board found is tried before it's added.
+- Unreadable site files and site settings problems are shown instead of only logged.
+
 ## 1.0.6
 
 - Saved views: with a view picked, changing a filter or the sorting marks it "(changed)", and *Save view* updates that

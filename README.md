@@ -201,7 +201,38 @@ dotnet run --project src/JobScraper --no-build -- export --view "IT High+Medium"
 `--all` instead of `--view` exports every job; `--columns table` gives the table's columns instead of all; `--out
 file.csv` chooses the file (by default `output/exports/`, named after the view).
 
+## The Companies screen
+
+*Companies* in the header (or the *companies* count) lists every company JobScraper checks, with a summary on top: how
+many companies (on and off), jobs found and still posted, new in 24 hours and 7 days, High matches, applied, how many
+are failing or found no jobs on their last run, and the job platforms in use (select one to list only its companies).
+Site files that can't be read are listed there too.
+
+* **The list:** each company's platform, status (OK, failing, settings problem, no jobs found, off, not run yet), jobs
+  still posted, new in 7 days, High matches, all jobs, when it was last checked and when it's next due. Find a company
+  by name, show only those with problems, turned off or added here, and sort by name, problems, jobs or new jobs.
+* **A company:** its jobs, its last run (jobs listed, new, how long it took, the last error), and its settings as in a
+  site file (JSON) to change and save. *Try these settings* reads the site once and shows what it finds, saving
+  nothing. *Check now* runs it within a minute; *Show its jobs* filters the table to it; the switch turns it off.
+* **Add a company:** enter the name and, if you have it, the URL of its careers page or job board.
+  * *Find the job board* (free) recognizes job-board URLs (Greenhouse, Lever, Ashby, Workday, SmartRecruiters,
+    Workable, BambooHR, Jobvite, Rippling, Paylocity, UKG, Oracle), reads a careers page for links to one (and for
+    Phenom, Eightfold, SuccessFactors and Radancy sites), or tries the name as a Greenhouse, Lever or Ashby board.
+  * *Find with AI* has Claude search the web for the company's careers page and job board (one request with web
+    search and web fetch, usually a few cents; the cost is shown).
+  * *Set it up by hand*: pick the platform and fill in what it needs, or write the settings.
+
+  Whatever is found is tried before you can add it, with the number of jobs and some of their titles, so you can check
+  it's the right company (a guessed board name can belong to another company). A new company is checked right away.
+
+Companies added or changed here are kept in the database (so they survive updates of the Home Assistant app); the site
+files aren't changed. A company from a file that was changed here can go back to the file's settings, and one added
+here can be removed (its jobs stay in the list). A company's name can't change, since its jobs are recorded under it.
+
 ## Adding a site
+
+You can add most companies on the Companies screen. Site files are for adding many at once, sharing them, or platforms
+that need a full template.
 
 ### 1. The site uses a common ATS: use a preset (most cases)
 

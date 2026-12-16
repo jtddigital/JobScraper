@@ -92,7 +92,19 @@ static void AddServices(IServiceCollection services, IConfiguration config, IHos
         })
         .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { AutomaticDecompression = DecompressionMethods.All });
 
+    services.AddHttpClient(JobScraper.Companies.BoardFinder.HttpClientName, (sp, http) =>
+        {
+            http.Timeout = TimeSpan.FromSeconds(25);
+            http.DefaultRequestHeaders.UserAgent.ParseAdd("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36");
+            http.DefaultRequestHeaders.Accept.ParseAdd("text/html,application/json;q=0.9,*/*;q=0.8");
+            http.DefaultRequestHeaders.AcceptLanguage.ParseAdd("en-US,en;q=0.9");
+        })
+        .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { AutomaticDecompression = DecompressionMethods.All });
     services.AddSingleton<TemplateLoader>();
+    services.AddSingleton<JobScraper.Companies.SiteCatalog>();
+    services.AddSingleton<JobScraper.Companies.SiteHealth>();
+    services.AddSingleton<JobScraper.Companies.BoardFinder>();
+    services.AddSingleton<JobScraper.Companies.CompanyAi>();
     services.AddSingleton<SiteScraper>();
     services.AddSingleton<ScraperStatus>();
     services.AddSingleton(sp =>

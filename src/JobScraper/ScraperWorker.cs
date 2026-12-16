@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using JobScraper.Automation;
 using JobScraper.Jobs;
 using JobScraper.Scraping;
+using JobScraper.Companies;
 using JobScraper.Templates;
 using Microsoft.Extensions.Options;
 
@@ -13,7 +14,8 @@ namespace JobScraper;
 /// so after a restart sites keep their schedule instead of all being polled at once.
 /// </summary>
 public sealed class ScraperWorker(
-    TemplateLoader loader,
+    SiteCatalog catalog,
+    SiteHealth health,
     SiteScraper scraper,
     JobStore store,
     ScraperStatus status,
@@ -39,7 +41,7 @@ public sealed class ScraperWorker(
             IReadOnlyList<SiteTemplate> sites;
             try
             {
-                sites = loader.LoadConfigured(o, ResolvePath);
+                sites = catalog.Load().Templates; // the site files, and the companies added or changed on the Companies screen
             }
             catch (Exception ex)
             {
@@ -48,6 +50,7 @@ public sealed class ScraperWorker(
             }
 
             var now = DateTime.UtcNow;
+            foreach (var name in catalog.TakeRunRequests()) _nextRun[name] = now; // Run now, from the Companies screen
             var enabled = sites.Where(s => s.Enabled).ToList();
             status.SitesLoaded = enabled.Count;
             status.IntervalMinutes = o.DefaultIntervalMinutes;
@@ -118,6 +121,7 @@ public sealed class ScraperWorker(
             }
             logger.LogInformation("{Site}: {Found} jobs found, {New} new ({Ms} ms)",
                 site.Name, jobs.Count, added, (int)(DateTime.UtcNow - started).TotalMilliseconds);
+            health.Succeeded(site.Name, jobs.Count, scrape.Listed.Count, added, scrape.Complete, (int)(DateTime.UtcNow - started).TotalMilliseconds);
             if (jobs.Count == 0)
                 logger.LogWarning("{Site}: template matched zero jobs - the site may have changed ({File})", site.Name, site.SourceFile);
             if (added > 0) events.OnJobsAdded();
@@ -145,6 +149,7 @@ public sealed class ScraperWorker(
         {
             logger.LogError("{Site}: scrape failed: {Error}", site.Name, ex.Message);
             status.Failed(site.Name, ex.Message);
+            health.Failed(site.Name, ex.Message, (int)(DateTime.UtcNow - started).TotalMilliseconds);
         }
     }
 
