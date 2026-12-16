@@ -38,7 +38,10 @@ jobs:
           password: ${{ secrets.GITHUB_TOKEN }}
       - name: Version from config.yaml
         id: v
-        run: echo "version=$(grep -E '^version:' homeassistant/jobscraper/config.yaml | sed -E 's/version: *"?([^"]+)"?/\1/')" >> "$GITHUB_OUTPUT"
+        run: |
+          version=$(grep -E '^version:' homeassistant/jobscraper/config.yaml | sed -E 's/version: *"?([^"]+)"?/\1/')
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "Publishing version $version"
       - name: Package the app folder
         run: python3 tools/ha/package.py
       - name: Build and push
