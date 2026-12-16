@@ -1,4 +1,6 @@
+using System.Text.Json;
 using JobScraper.Automation;
+using JobScraper.Jobs;
 using JobScraper.Matching;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
@@ -19,6 +21,10 @@ public sealed class UiOptions
 
 public sealed record ShortListRequest(string[] Keys, bool On);
 
+public sealed record ExportSettingsRequest(bool Enabled);
+
+public sealed record ViewSaveRequest(long? Id, string? Name, JobFilter? Filter, string? Sort, string? Dir, string[]? Columns);
+
 /// <summary>
 /// <c>kind</c> is "titles" (screen titles) or "analyze". <c>Keys</c> picks specific jobs to analyze. <c>OnlyNew</c> skips
 /// jobs with results from an earlier version of the resume or context.
@@ -35,6 +41,8 @@ public static class WebUi
 {
     /// <summary>Header the page sends with every change; other websites cannot add it to a request without a CORS grant.</summary>
     private const string CsrfHeader = "X-JobScraper";
+
+    private static readonly JsonSerializerOptions WebJson = new(JsonSerializerDefaults.Web);
 
     public static void Map(WebApplication app)
     {
@@ -63,6 +71,62 @@ public static class WebUi
             return Results.Ok(new { total, page = Math.Max(1, q.Page ?? 1), pageSize = Math.Clamp(q.PageSize ?? 50, 1, 500), items });
         });
         api.MapGet("/job", (JobBoard board, string key) => board.Detail(key) is { } d ? Results.Ok(d) : Results.NotFound());
+
+        // CSV export: the current view, a saved view, all jobs or a custom filter; streamed, Excel-safe.
+        api.MapGet("/export/columns", (JobExport export) => Results.Ok(new { all = export.ColumnNames(), table = JobExport.TableColumns }));
+        api.MapPost("/export/plan", (JobExport export, ExportSpec spec) =>
+        {
+            try
+            {
+                var plan = export.Resolve(spec, DateTime.Now);
+                return Results.Ok(new { fileName = plan.FileName, description = plan.Description, columns = plan.Columns, count = export.Count(plan.Filter) });
+            }
+            catch (ArgumentException ex)
+            {
+                return Results.BadRequest(new { error = ex.Message });
+            }
+        });
+        api.MapGet("/export", async (HttpContext ctx, JobExport export, string spec, CancellationToken ct) =>
+        {
+            ExportPlan plan;
+            try
+            {
+                plan = export.Resolve(JsonSerializer.Deserialize<ExportSpec>(spec, WebJson) ?? new ExportSpec(), DateTime.Now);
+            }
+            catch (Exception ex) when (ex is ArgumentException or JsonException)
+            {
+                ctx.Response.StatusCode = StatusCodes.Status400BadRequest;
+                await ctx.Response.WriteAsync(ex.Message, ct);
+                return;
+            }
+            ctx.Response.ContentType = "text/csv; charset=utf-8";
+            var disposition = new Microsoft.Net.Http.Headers.ContentDispositionHeaderValue("attachment");
+            disposition.SetHttpFileName(plan.FileName);
+            ctx.Response.Headers.ContentDisposition = disposition.ToString();
+            await export.WriteAsync(plan, ctx.Response.Body, ct);
+        });
+        api.MapGet("/export/settings", (ScheduledExport scheduled) => Results.Ok(scheduled.Status()));
+        api.MapPost("/export/settings", async (ScheduledExport scheduled, ExportSettingsRequest req, CancellationToken ct) =>
+        {
+            scheduled.SetEnabled(req.Enabled);
+            if (req.Enabled) await scheduled.RunOnceAsync(ct);
+            return Results.Ok(scheduled.Status());
+        });
+
+        // Saved views (named filter sets) for the table, the export and automations.
+        api.MapGet("/views", (SavedViews views) => Results.Ok(views.List()));
+        api.MapPost("/views", (SavedViews views, ViewSaveRequest req) =>
+        {
+            try
+            {
+                return Results.Ok(views.Save(req.Id, req.Name, req.Filter, req.Sort, req.Dir, req.Columns));
+            }
+            catch (ArgumentException ex)
+            {
+                return Results.BadRequest(new { error = ex.Message });
+            }
+        });
+        api.MapPost("/views/{id:long}/delete", (SavedViews views, long id) => views.Delete(id) ? Results.Ok(new { deleted = true }) : Results.NotFound());
 
         api.MapPost("/shortlist", (JobBoard board, ShortListRequest req) =>
         {

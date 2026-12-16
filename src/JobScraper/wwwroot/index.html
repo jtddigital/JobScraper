@@ -13,6 +13,7 @@
     <div class="actions">
       <button type="button" id="scraper-status" class="scraper-status" hidden></button>
       <button type="button" id="ai-status" class="ai-status" hidden></button>
+      <button type="button" id="btn-export" class="btn" title="Download jobs as a CSV file for Excel">Export</button>
       <button type="button" id="btn-automation" class="btn">Automation</button>
       <button type="button" id="btn-profile" class="btn" title="Your resume and context: upload, edit, version history">Resume &amp; context</button>
       <button type="button" id="btn-screen" class="btn">Screen new titles</button>
@@ -27,6 +28,9 @@
       <option value="open">Still posted</option>
       <option value="removed">No longer posted</option>
     </select>
+    <select id="f-view" aria-label="Saved views"></select>
+    <button type="button" id="view-save" class="link" title="Save the table's filters and sort under a name">Save view…</button>
+    <button type="button" id="view-delete" class="link" hidden>Delete view</button>
     <span class="hint">Click a column name to sort (again to reverse). Text filters take alternatives separated by commas:
       <i>remote, boston</i> matches either.</span>
     <button type="button" id="new-jobs" class="btn new-jobs" hidden></button>
