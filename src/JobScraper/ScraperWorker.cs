@@ -9,12 +9,13 @@ namespace JobScraper;
 
 /// <summary>
 /// Background loop: every tick, reloads the site templates from disk (so adding/editing a site needs no restart),
-/// runs any site whose interval has elapsed, and appends newly-seen jobs to the CSV.
+/// runs any site whose interval has elapsed, and records newly-seen jobs in the database. Each site's next run is saved,
+/// so after a restart sites keep their schedule instead of all being polled at once.
 /// </summary>
 public sealed class ScraperWorker(
     TemplateLoader loader,
     SiteScraper scraper,
-    CsvJobStore store,
+    JobStore store,
     ScraperStatus status,
     JobEvents events,
     IOptions<ScraperOptions> options,
@@ -27,7 +28,8 @@ public sealed class ScraperWorker(
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         var o = options.Value;
-        logger.LogInformation("Job scraper started. Sites: {Sites}  Output: {Csv}", ResolvePath(o.SitesDirectory), store.FilePath);
+        logger.LogInformation("Job scraper started. Sites: {Sites}  Database: {Db}", ResolvePath(o.SitesDirectory), store.DatabasePath);
+        foreach (var (site, due) in store.LoadSchedule()) _nextRun[site] = due;
 
         using var gate = new SemaphoreSlim(Math.Max(1, o.MaxConcurrency));
         using var timer = new PeriodicTimer(TimeSpan.FromSeconds(Math.Max(5, o.TickSeconds)));
@@ -46,26 +48,48 @@ public sealed class ScraperWorker(
             }
 
             var now = DateTime.UtcNow;
-            status.SitesLoaded = sites.Count(s => s.Enabled);
+            var enabled = sites.Where(s => s.Enabled).ToList();
+            status.SitesLoaded = enabled.Count;
             status.IntervalMinutes = o.DefaultIntervalMinutes;
-            status.Schedules = sites.Where(s => s.Enabled)
-                .GroupBy(s => Math.Max(1, s.IntervalMinutes ?? o.DefaultIntervalMinutes)).ToDictionary(g => g.Key, g => g.Count());
-            foreach (var site in sites.Where(s => s.Enabled))
+            status.Schedules = enabled.GroupBy(s => Math.Max(1, s.IntervalMinutes ?? o.DefaultIntervalMinutes)).ToDictionary(g => g.Key, g => g.Count());
+
+            // Sites with no saved schedule (the first start, or new sites) are spread over their first interval.
+            var unscheduled = enabled.Where(s => !_nextRun.ContainsKey(s.Name)).ToList();
+            for (var i = 0; i < unscheduled.Count; i++)
+            {
+                var site = unscheduled[i];
+                var interval = TimeSpan.FromMinutes(Math.Max(1, site.IntervalMinutes ?? o.DefaultIntervalMinutes));
+                var due = now + interval * i / Math.Max(1, unscheduled.Count);
+                _nextRun[site.Name] = due;
+                if (due > now) store.SaveSchedule(site.Name, due, null);
+            }
+
+            foreach (var site in enabled)
             {
                 if (_nextRun.TryGetValue(site.Name, out var due) && due > now) continue;
                 if (!_running.TryAdd(site.Name, 0)) continue;
 
                 var interval = TimeSpan.FromMinutes(Math.Max(1, site.IntervalMinutes ?? o.DefaultIntervalMinutes));
-                _nextRun[site.Name] = now + interval;
+                var next = now + interval;
+                _nextRun[site.Name] = next;
+                store.SaveSchedule(site.Name, next, now);
 
                 _ = Task.Run(async () =>
                 {
-                    await gate.WaitAsync(stoppingToken);
+                    try
+                    {
+                        await gate.WaitAsync(stoppingToken);
+                    }
+                    catch (OperationCanceledException)
+                    {
+                        _running.TryRemove(site.Name, out _);
+                        return;
+                    }
                     try { await RunSiteAsync(site, stoppingToken); }
                     finally { gate.Release(); _running.TryRemove(site.Name, out _); }
                 }, stoppingToken);
             }
-            status.NextDueUtc = _nextRun.IsEmpty ? null : _nextRun.Values.Min();
+            status.NextDueUtc = enabled.Select(s => _nextRun.TryGetValue(s.Name, out var d) ? d : (DateTime?)null).Where(d => d > now).Min();
         }
         while (await timer.WaitForNextTickAsync(stoppingToken));
     }
@@ -81,11 +105,12 @@ public sealed class ScraperWorker(
 
             // Detail lookups (e.g. exact posting dates) are only made for jobs about to be recorded, and recorded in
             // batches so a long first run (every job is new) saves its progress as it goes.
+            var known = store.Known(site.Name);
             var added = 0;
-            foreach (var batch in jobs.Where(j => !store.IsKnown(j)).Chunk(100))
+            foreach (var batch in jobs.Where(j => !known.Contains(j)).Chunk(100))
             {
                 var ready = await scraper.EnrichAsync(site, batch, ct);
-                foreach (var j in store.AddNew(ready))
+                foreach (var j in store.AddNew(site.Name, ready))
                 {
                     added++;
                     logger.LogDebug("  + {Title} | {Location} | {Url}", j.Title, j.Location, j.Url);
@@ -95,10 +120,9 @@ public sealed class ScraperWorker(
                 site.Name, jobs.Count, added, (int)(DateTime.UtcNow - started).TotalMilliseconds);
             if (jobs.Count == 0)
                 logger.LogWarning("{Site}: template matched zero jobs - the site may have changed ({File})", site.Name, site.SourceFile);
-            status.Polled(site.Name, added);
             if (added > 0) events.OnJobsAdded();
 
-            // Jobs no longer on the site stay in the CSV, marked with when that was noticed.
+            // Jobs no longer on the site stay in the list, marked with when that was noticed.
             try
             {
                 var change = store.UpdatePresence(site.Name, scrape.Listed, scrape.Complete);
@@ -107,10 +131,11 @@ public sealed class ScraperWorker(
                 else if (change.Skipped is { } why && jobs.Count > 0)
                     logger.LogDebug("{Site}: not checking for removed jobs: {Why}", site.Name, why);
             }
-            catch (IOException ex)
+            catch (Microsoft.Data.Sqlite.SqliteException ex)
             {
                 logger.LogWarning("{Site}: couldn't record removed jobs ({Error}); trying again next poll", site.Name, ex.Message);
             }
+            status.Polled(site.Name, added);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {

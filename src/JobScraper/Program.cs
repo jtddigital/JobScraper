@@ -1,6 +1,7 @@
 using System.Net;
 using JobScraper;
 using JobScraper.Automation;
+using JobScraper.Data;
 using JobScraper.Jobs;
 using JobScraper.Matching;
 using JobScraper.Scraping;
@@ -87,9 +88,16 @@ static void AddServices(IServiceCollection services, IConfiguration config, IHos
     services.AddSingleton<TemplateLoader>();
     services.AddSingleton<SiteScraper>();
     services.AddSingleton<ScraperStatus>();
-    services.AddSingleton(sp => new CsvJobStore(
-        ResolvePath(sp.GetRequiredService<IOptions<ScraperOptions>>().Value.OutputCsv, env),
-        sp.GetRequiredService<ILogger<CsvJobStore>>()));
+    services.AddSingleton(sp =>
+    {
+        // The database; on its first start, the CSV and the other files next to it are imported once.
+        var o = sp.GetRequiredService<IOptions<ScraperOptions>>().Value;
+        var db = new JobDb(ResolvePath(o.Database, env));
+        var csv = Path.GetFullPath(ResolvePath(o.OutputCsv, env));
+        LegacyImport.RunIfNeeded(db, Path.GetDirectoryName(csv)!, csv, sp.GetRequiredService<ILoggerFactory>().CreateLogger("Import"));
+        return db;
+    });
+    services.AddSingleton<JobStore>();
     services.AddSingleton<PostingFetcher>();
     services.AddSingleton<ProfileFiles>();
     services.AddTransient<JobAi>();

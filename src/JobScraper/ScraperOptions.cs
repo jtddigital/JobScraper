@@ -10,6 +10,13 @@ public sealed class ScraperOptions
     /// <summary>Folder of shared presets (greenhouse.json, lever.json, ...) that site files can reference.</summary>
     public string PresetsDirectory { get; set; } = "presets";
 
+    /// <summary>The database with every job, AI result, automation and saved view.</summary>
+    public string Database { get; set; } = "output/jobscraper.db";
+
+    /// <summary>
+    /// The CSV export of all jobs (rewritten by the scheduled export). On the first start with the database, the jobs in it
+    /// (and the other files next to it) are imported.
+    /// </summary>
     public string OutputCsv { get; set; } = "output/jobs.csv";
 
     /// <summary>Default minutes between polls of a site; a template's intervalMinutes overrides it.</summary>

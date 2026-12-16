@@ -129,15 +129,15 @@ public sealed class AutoScreener(
                 // New jobs whose titles were screened before only need the saved results written in (no AI calls).
                 if (plan.CachedBlank > 0)
                 {
-                    AiRunner.Apply(s.Csv, s.Cache, s.Profile.Hash);
+                    s.Results.Apply(s.Profile.Hash);
                     events.OnResultsWritten();
                 }
                 return;
             }
         }
-        catch (IOException ex)
+        catch (Microsoft.Data.Sqlite.SqliteException ex)
         {
-            lock (_lock) _lastError = $"Couldn't read or write {Path.GetFileName(s.Csv)}: {ex.Message}";
+            lock (_lock) _lastError = $"Couldn't read or write the database: {ex.Message}";
             return;
         }
 

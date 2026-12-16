@@ -1,0 +1,338 @@
+"""End-to-end checks of JobScraper against local fakes, on a scratch copy of the built app with a COPY of the data.
+
+    python e2e.py prepare SCRATCH [DATA_DIR]   copy the Release build to SCRATCH/app and (optionally) a copy of DATA_DIR
+                                               (jobs.csv, ai/*.jsonl, settings.json, notifications.jsonl). The copied
+                                               settings are made safe first: automation off, webhook pointed at the fake.
+    python e2e.py import SCRATCH               start the app once, then compare the database with the copied files
+    python e2e.py flow SCRATCH                 scraping, removed jobs, AI screening (fake Claude), notifications, table API
+
+Never point this at src/JobScraper/output: it only ever touches SCRATCH. Uses ports 5094 (app) and 5095 (fakes).
+"""
+import csv
+import json
+import os
+import re
+import shutil
+import sqlite3
+import subprocess
+import sys
+import time
+import urllib.error
+import urllib.request
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+REPO = os.path.abspath(os.path.join(HERE, "..", ".."))
+APP_PORT, FAKE_PORT = 5094, 5095
+BASE = f"http://localhost:{APP_PORT}"
+FAKE = f"http://127.0.0.1:{FAKE_PORT}"
+EXE = "JobScraper.exe" if os.name == "nt" else "JobScraper"
+failures = []
+
+
+def check(cond, label):
+    print(("  ok    " if cond else "  FAIL  ") + label)
+    if not cond:
+        failures.append(label)
+
+
+def http(path, body=None, base=BASE, headers=None, method=None):
+    h = {"Content-Type": "application/json", "X-JobScraper": "1"}
+    h.update(headers or {})
+    data = None if body is None else json.dumps(body).encode()
+    req = urllib.request.Request(base + path, data=data, headers=h, method=method)
+    try:
+        with urllib.request.urlopen(req, timeout=60) as r:
+            raw = r.read()
+            return r.status, (json.loads(raw) if raw and r.headers.get_content_type() == "application/json" else raw)
+    except urllib.error.HTTPError as e:
+        raw = e.read()
+        try:
+            return e.code, json.loads(raw)
+        except Exception:
+            return e.code, raw
+
+
+def app_dir(scratch):
+    return os.path.join(scratch, "app")
+
+
+def prepare(scratch, data_dir=None):
+    build = os.path.join(REPO, "src", "JobScraper", "bin", "Release", "net10.0")
+    app = app_dir(scratch)
+    if os.path.exists(app):
+        shutil.rmtree(app)
+    shutil.copytree(build, app)
+    os.makedirs(os.path.join(app, "nosites"), exist_ok=True)
+    out = os.path.join(app, "output")
+    os.makedirs(os.path.join(out, "ai"), exist_ok=True)
+    if data_dir:
+        for name in ["jobs.csv", "settings.json", "notifications.jsonl", os.path.join("ai", "title-screen.jsonl"), os.path.join("ai", "analysis.jsonl")]:
+            src = os.path.join(data_dir, name)
+            if os.path.exists(src):
+                shutil.copy2(src, os.path.join(out, name))
+        settings = os.path.join(out, "settings.json")
+        if os.path.exists(settings):
+            s = json.load(open(settings, encoding="utf-8"))
+            s["autoScreen"] = False
+            w = s.setdefault("webhook", {})
+            w["enabled"] = False
+            w["url"] = f"{FAKE}/api/webhook/test-ha"
+            w["token"] = ""
+            w["userKey"] = ""
+            json.dump(s, open(settings, "w", encoding="utf-8"))
+    # Sample resume and context (never the real ones).
+    subprocess.run([sys.executable, os.path.join(HERE, "make_testfiles.py"), app], check=True, stdout=subprocess.DEVNULL)
+    sites = os.path.join(app, "testsites")
+    os.makedirs(sites, exist_ok=True)
+    json.dump({"name": "Fake Careers", "company": "Fake Pharma", "type": "json", "intervalMinutes": 1,
+               "request": {"url": f"{FAKE}/site/jobs.json"}, "items": "jobs",
+               "fields": {"id": "id", "title": "title", "location": "location", "url": "url"}},
+              open(os.path.join(sites, "fake.json"), "w"))
+    print("prepared", app)
+
+
+def start_fakes(start=0):
+    p = subprocess.Popen([sys.executable, os.path.join(HERE, "fakes.py"), str(FAKE_PORT), str(start)])
+    for _ in range(50):
+        try:
+            http("/received", base=FAKE)
+            return p
+        except Exception:
+            time.sleep(0.1)
+    raise RuntimeError("fakes did not start")
+
+
+def start_app(scratch, sites="nosites", extra_args=(), env_extra=None):
+    app = app_dir(scratch)
+    env = dict(os.environ, ANTHROPIC_API_KEY="test-key-not-real", ANTHROPIC_BASE_URL=FAKE, JOBSCRAPER_DIAG="1", DOTNET_ENVIRONMENT="Production")
+    env.update(env_extra or {})
+    log = open(os.path.join(scratch, "app.log"), "a", encoding="utf-8")
+    p = subprocess.Popen([os.path.join(app, EXE), f"--Ui:Url={BASE}", f"--Scraper:SitesDirectory={sites}", "--Scraper:TickSeconds=5", *extra_args],
+                         cwd=app, env=env, stdout=log, stderr=subprocess.STDOUT)
+    for _ in range(240):
+        try:
+            if http("/api/scraper")[0] == 200:
+                return p
+        except Exception:
+            time.sleep(0.5)
+        if p.poll() is not None:
+            raise RuntimeError("app exited; see app.log")
+    raise RuntimeError("app did not start")
+
+
+def stop(p):
+    if p and p.poll() is None:
+        p.terminate()
+        try:
+            p.wait(timeout=20)
+        except subprocess.TimeoutExpired:
+            p.kill()
+
+
+def is_shortlisted(v):
+    return (v or "").strip().lower() not in ("", "n", "no", "0", "false", "-")
+
+
+def norm(t):
+    return re.sub(r"\s+", " ", t.strip().lower())
+
+
+def expected_counts(out):
+    exp = {}
+    with open(os.path.join(out, "jobs.csv"), encoding="utf-8-sig", newline="") as f:
+        rows = list(csv.DictReader(f))
+    rows = [r for r in rows if (r.get("Site") or "").strip() or (r.get("Title") or "").strip()]
+    exp["jobs"] = len(rows)
+    exp["starred"] = sum(is_shortlisted(r.get("ShortList")) for r in rows)
+    exp["analyzed"] = sum(bool((r.get("AnalyzedUtc") or "").strip()) for r in rows)
+    exp["removed"] = sum(bool((r.get("RemovedUtc") or "").strip()) for r in rows)
+    exp["high"] = sum((r.get("TitleMatch") or "") == "High" for r in rows)
+
+    def keys(path, fn):
+        seen = set()
+        if os.path.exists(path):
+            for line in open(path, encoding="utf-8"):
+                try:
+                    k = fn(json.loads(line))
+                except Exception:
+                    continue
+                if k:
+                    seen.add(k)
+        return seen
+
+    exp["title_results"] = len(keys(os.path.join(out, "ai", "title-screen.jsonl"), lambda r: (r["profile"], norm(r["title"])) if r.get("match") else None))
+    exp["analyses"] = len(keys(os.path.join(out, "ai", "analysis.jsonl"), lambda r: (r["profile"], r["key"]) if r.get("result") else None))
+    exp["sent"] = len(keys(os.path.join(out, "notifications.jsonl"), lambda r: r["key"] if r.get("ok") else None))
+    return exp
+
+
+def cmd_import(scratch):
+    out = os.path.join(app_dir(scratch), "output")
+    db_path = os.path.join(out, "jobscraper.db")
+    if os.path.exists(db_path):
+        for suffix in ("", "-wal", "-shm"):
+            if os.path.exists(db_path + suffix):
+                os.remove(db_path + suffix)
+    before = {n: os.path.getmtime(os.path.join(out, n)) for n in ["jobs.csv", "settings.json", "notifications.jsonl"] if os.path.exists(os.path.join(out, n))}
+    exp = expected_counts(out)
+    print("expected from the files:", exp)
+    fakes = start_fakes()
+    t0 = time.time()
+    p = start_app(scratch)
+    print(f"  app answered after {time.time() - t0:.1f} s (import included)")
+    try:
+        db = sqlite3.connect(db_path)
+        got = {
+            "jobs": db.execute("select count(*) from jobs").fetchone()[0],
+            "starred": db.execute("select count(*) from jobs where shortlisted=1").fetchone()[0],
+            "analyzed": db.execute("select count(*) from jobs where analyzed_utc is not null").fetchone()[0],
+            "removed": db.execute("select count(*) from jobs where removed_utc is not null").fetchone()[0],
+            "high": db.execute("select count(*) from jobs where title_match='High'").fetchone()[0],
+            "title_results": db.execute("select count(*) from title_results").fetchone()[0],
+            "analyses": db.execute("select count(*) from analyses").fetchone()[0],
+            "sent": db.execute("select count(*) from notifications_sent").fetchone()[0],
+        }
+        print("in the database:        ", got)
+        for k, v in exp.items():
+            check(got[k] == v, f"{k}: {got[k]} (files: {v})")
+        autos = db.execute("select id, name, enabled, since_utc from automations").fetchall()
+        check(len(autos) == 1 and autos[0][1] == "Home Assistant", f"automation #1 named Home Assistant: {[(a[0], a[1], a[2]) for a in autos]}")
+        settings_path = os.path.join(out, "settings.json")
+        if os.path.exists(settings_path):
+            since = json.load(open(settings_path, encoding="utf-8")).get("webhook", {}).get("sinceUtc")
+            check(bool(autos) and since is not None and autos[0][3] is not None and autos[0][3][:19] == since[:19],
+                  f"sinceUtc kept: {autos[0][3] if autos else None} (file: {since})")
+        mode = db.execute("pragma journal_mode").fetchone()[0]
+        check(mode == "wal", f"journal_mode {mode}")
+        db.close()
+        st, stats = http("/api/stats")
+        check(st == 200 and stats["total"] == exp["jobs"], f"/api/stats total {stats.get('total')}")
+        st, jobs = http("/api/jobs?match=High&pageSize=5")
+        check(st == 200 and jobs["total"] == exp["high"], f"/api/jobs High total {jobs.get('total')}")
+        st, page = http("/api/jobs?pageSize=3&sort=found")
+        if page.get("items"):
+            k = page["items"][0]["key"]
+            st, d = http("/api/job?key=" + urllib.request.quote(k))
+            check(st == 200 and d.get("Key") == k and "Title" in d, "job detail by key")
+        st, mem = http("/api/scraper")
+        print("  memory:", mem.get("memory"))
+        after = {n: os.path.getmtime(os.path.join(out, n)) for n in before}
+        check(before == after, "original files untouched")
+    finally:
+        stop(p)
+        stop(fakes)
+    # A second start must not import again.
+    fakes = start_fakes()
+    p = start_app(scratch)
+    try:
+        db = sqlite3.connect(db_path)
+        n = db.execute("select count(*) from jobs").fetchone()[0]
+        check(n == exp["jobs"], f"no second import on restart ({n} jobs)")
+        db.close()
+    finally:
+        stop(p)
+        stop(fakes)
+
+
+def wait_for(fn, timeout, label, interval=1.0):
+    end = time.time() + timeout
+    while time.time() < end:
+        v = fn()
+        if v:
+            return v
+        time.sleep(interval)
+    check(False, label + " (timed out)")
+    return None
+
+
+def cmd_flow(scratch):
+    """Fresh database, fake career site, fake Claude and fake webhook."""
+    out = os.path.join(app_dir(scratch), "output")
+    for name in os.listdir(out):
+        path = os.path.join(out, name)
+        if os.path.isfile(path):
+            os.remove(path)
+    shutil.rmtree(os.path.join(out, "ai"), ignore_errors=True)
+    fakes = start_fakes()
+    p = start_app(scratch, sites="testsites")
+    try:
+        # Scraping: the fake site lists 3 jobs and one more on each poll.
+        got = wait_for(lambda: http("/api/stats")[1].get("total", 0) >= 3, 60, "first scrape recorded jobs")
+        check(bool(got), "first scrape recorded jobs")
+        st, jobs = http("/api/jobs?pageSize=50&match=")
+        check(jobs["total"] >= 3 and all(j["company"] == "Fake Pharma" for j in jobs["items"]), f"jobs listed ({jobs['total']})")
+
+        # Shortlist.
+        key = jobs["items"][0]["key"]
+        st, r = http("/api/shortlist", {"keys": [key], "on": True})
+        check(st == 200 and r["changed"] == 1, "star a job")
+        st, r = http("/api/jobs?shortlisted=true")
+        check(r["total"] == 1, "shortlist filter")
+        st, r = http("/api/shortlist", {"keys": [key], "on": True}, headers={"X-JobScraper": "0"})
+        check(st == 403, f"POST without the page's header refused ({st})")
+
+        # AI title screening against the fake Claude.
+        st, plan = http("/api/ai/plan", {"kind": "titles"})
+        check(st == 200 and plan["items"] >= 3, f"title plan: {plan.get('items')} titles")
+        st, task = http("/api/ai/run", {"kind": "titles"})
+        check(st == 200, f"title run started ({st} {task if st != 200 else ''})")
+        wait_for(lambda: http("/api/ai/task")[1].get("state") in ("done", "failed"), 60, "title run finished")
+        st, task = http("/api/ai/task")
+        check(task.get("state") == "done", f"title run done ({task.get('state')}, {task.get('error')})")
+        st, r = http("/api/jobs?match=Unscreened")
+        unscreened = r["total"]
+        st, r = http("/api/jobs?match=High")
+        check(r["total"] >= 1, f"High matches after screening ({r['total']}; unscreened {unscreened})")
+
+        # Filters: title has any of / but none of.
+        st, r = http("/api/jobs?title=" + urllib.request.quote("veeva, infrastructure") + "&titleNot=lead")
+        check(st == 200 and all(("veeva" in j["title"].lower() or "infrastructure" in j["title"].lower()) and "lead" not in j["title"].lower()
+                                for j in r["items"]), f"text filters ({r['total']})")
+
+        # Notifications: every new job, to the fake webhook.
+        st, a = http("/api/automation")
+        s = a["settings"]
+        s["webhook"].update({"enabled": True, "service": "webhook", "url": f"{FAKE}/hook/test", "everyNewJob": True, "summary": False})
+        st, r = http("/api/automation", s)
+        check(st == 200, f"automation saved ({st} {r if st != 200 else ''})")
+        got = wait_for(lambda: [x for x in http("/received", base=FAKE)[1]["webhook"] if x["id"] == "/hook/test"], 150, "notification for a new job")
+        check(bool(got), "notification sent for a job found after turning it on")
+        if got:
+            body = got[0]["body"]
+            check(body.get("event") == "new_job" and body.get("url", "").startswith("https://fake-careers"), f"payload: {body.get('event')} {body.get('title')}")
+
+        # Removed jobs: hide job 0 from the site; after two complete scrapes it's marked.
+        http("/drop?ids=0", base=FAKE)
+        got = wait_for(lambda: http("/api/jobs?posting=removed")[1]["total"] >= 1, 200, "job marked no longer posted", interval=3)
+        check(bool(got), "a job missing from two scrapes is marked removed")
+        http("/drop?ids=", base=FAKE)
+    finally:
+        stop(p)
+
+    # Restart: nothing is sent twice, and the schedule is kept.
+    sent_before = len([x for x in http("/received", base=FAKE)[1]["webhook"] if x["id"] == "/hook/test"])
+    db = sqlite3.connect(os.path.join(out, "jobscraper.db"))
+    sched = db.execute("select count(*) from site_schedule where next_run_utc is not null").fetchone()[0]
+    db.close()
+    check(sched >= 1, f"site schedule saved ({sched})")
+    p = start_app(scratch, sites="nosites")
+    try:
+        time.sleep(15)
+        sent_after = len([x for x in http("/received", base=FAKE)[1]["webhook"] if x["id"] == "/hook/test"])
+        check(sent_after == sent_before, f"no repeats after restart ({sent_before} -> {sent_after})")
+    finally:
+        stop(p)
+        stop(fakes)
+
+
+if __name__ == "__main__":
+    what, scratch = sys.argv[1], os.path.abspath(sys.argv[2])
+    os.makedirs(scratch, exist_ok=True)
+    if what == "prepare":
+        prepare(scratch, sys.argv[3] if len(sys.argv) > 3 else None)
+    elif what == "import":
+        cmd_import(scratch)
+    elif what == "flow":
+        cmd_flow(scratch)
+    print("FAILED: " + "; ".join(failures) if failures else "all checks passed")
+    sys.exit(1 if failures else 0)

@@ -1,9 +1,9 @@
 using System.Globalization;
 using System.Net.Http.Json;
 using System.Text.Json;
+using JobScraper.Data;
 using JobScraper.Jobs;
-using JobScraper.Matching;
-using Microsoft.Extensions.Options;
+using Microsoft.Data.Sqlite;
 
 namespace JobScraper.Automation;
 
@@ -11,20 +11,19 @@ namespace JobScraper.Automation;
 public sealed record NotifyJob(string Title, string Company, string Location, string Url, string TitleMatch, string TitleReason,
     string Site, string DaysSincePosted, string FirstSeenUtc);
 
-/// <summary>A sent (or failed) notification, for the web UI; sent ones are kept in output/notifications.jsonl.</summary>
+/// <summary>A sent (or failed) notification, for the web UI; sent ones are kept in the database (notifications_sent).</summary>
 public sealed record NotificationRecord(DateTime At, string Key, string Title, string Company, string Match, bool Ok, string? Error);
 
 /// <summary>
 /// Calls a webhook (a Home Assistant automation's webhook trigger) about new jobs that pass the filter in the web UI's
 /// Automation panel: every new job, or new jobs whose TitleMatch is, say, High or Medium (sent once the title is screened).
-/// Each job is sent once; jobs sent are kept in output/notifications.jsonl so a restart doesn't send them again.
+/// Each job is sent once; jobs sent are recorded in the database so a restart doesn't send them again.
 /// </summary>
 public sealed class JobNotifier(
     AutomationStore store,
     JobEvents events,
+    JobDb db,
     IHttpClientFactory httpFactory,
-    IOptions<ScraperOptions> scraperOptions,
-    IHostEnvironment env,
     ILogger<JobNotifier> logger) : BackgroundService
 {
     public const string HttpClientName = "webhook";
@@ -35,29 +34,20 @@ public sealed class JobNotifier(
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
     private static readonly Dictionary<string, int> Rank = new(StringComparer.OrdinalIgnoreCase) { ["High"] = 4, ["Medium"] = 3, ["Low"] = 2, ["None"] = 1 };
 
+    private const string JobColumnsSql =
+        $"job_key, title, {JobSql.ShownCompany}, ifnull(location, ''), ifnull(url, ''), ifnull(title_match, ''), ifnull(title_reason, ''), site, " +
+        "ifnull(days_since_posted, ''), first_seen_utc";
+
     private readonly SemaphoreSlim _wake = new(0, 1);
     private readonly Lock _lock = new();
-    private readonly HashSet<string> _sent = [];
     private readonly List<NotificationRecord> _recent = [];
-    private DateTime _scannedWrite; // the CSV's write time at the last scan that left nothing to send
     private int _failures;
     private DateTime? _retryAfterUtc, _lastSentUtc, _lastErrorUtc;
     private string? _lastError;
 
-    private string Csv
-    {
-        get
-        {
-            var p = scraperOptions.Value.OutputCsv;
-            return Path.GetFullPath(Path.IsPathRooted(p) ? p : Path.Combine(env.ContentRootPath, p));
-        }
-    }
-
-    private string LogFile => Path.Combine(Path.GetDirectoryName(Csv)!, "notifications.jsonl");
-
     public override Task StartAsync(CancellationToken cancellationToken)
     {
-        LoadLog();
+        LoadRecent();
         events.JobsAdded += Wake;
         events.ResultsWritten += Wake;
         store.Changed += _ =>
@@ -66,7 +56,6 @@ public sealed class JobNotifier(
             {
                 _retryAfterUtc = null; // e.g. a corrected URL: try again right away
                 _failures = 0;
-                _scannedWrite = default;
             }
             Wake();
         };
@@ -98,9 +87,9 @@ public sealed class JobNotifier(
                 {
                     await CheckAsync(stoppingToken);
                 }
-                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                catch (SqliteException ex)
                 {
-                    logger.LogWarning("Notifications: couldn't read {Csv}: {Error}", Path.GetFileName(Csv), ex.Message);
+                    logger.LogWarning("Notifications: couldn't read the database: {Error}", ex.Message);
                 }
             }
         }
@@ -112,51 +101,35 @@ public sealed class JobNotifier(
     private async Task CheckAsync(CancellationToken ct)
     {
         var w = store.Current.Webhook;
-        if (!w.Enabled || w.Url.Length == 0 || w.SinceUtc is not { } since || !File.Exists(Csv)) return;
-        var written = File.GetLastWriteTimeUtc(Csv);
+        var automation = store.AutomationId;
+        if (!w.Enabled || w.Url.Length == 0 || w.SinceUtc is not { } since || automation == 0) return;
         lock (_lock)
-        {
             if (_retryAfterUtc is { } retry && DateTime.UtcNow < retry) return;
-            if (written == _scannedWrite) return; // nothing changed since a scan that found nothing to send
-        }
 
-        var jobs = Pending(CsvTable.Read(Csv), w, since);
-        if (jobs.Count == 0)
-        {
-            lock (_lock) _scannedWrite = written;
-            return;
-        }
-        if (await SendAsync(w, jobs, ct))
-            lock (_lock) _scannedWrite = written;
+        var jobs = Pending(automation, w, since);
+        if (jobs.Count > 0) await SendAsync(automation, w, jobs, ct);
     }
+
+    private static NotifyJob ReadJob(SqliteDataReader r, int o) => new(r.GetString(o + 1), r.GetString(o + 2), r.GetString(o + 3), r.GetString(o + 4),
+        r.GetString(o + 5), r.GetString(o + 6), r.GetString(o + 7), r.GetString(o + 8), r.GetString(o + 9));
 
     /// <summary>Jobs first seen since <paramref name="since"/> that pass the filter and haven't been sent, best matches first.</summary>
-    private List<(string Key, NotifyJob Job)> Pending(CsvTable table, WebhookSettings w, DateTime since)
+    private List<(string Key, NotifyJob Job)> Pending(long automation, WebhookSettings w, DateTime since)
     {
+        var args = new List<(string, object?)> { ("$since", JobDb.Stamp(since)), ("$a", automation) };
+        var where = JobSql.Where(w.ToJobFilter(), args, DateTime.UtcNow);
+        using var c = db.Open();
+        using var cmd = JobDb.Command(c, $"""
+            SELECT {JobColumnsSql} FROM jobs j
+            WHERE first_seen_utc >= $since AND {where}
+              AND NOT EXISTS (SELECT 1 FROM notifications_sent n WHERE n.automation_id = $a AND n.job_key = j.job_key)
+            ORDER BY {JobSql.MatchRank} DESC, first_seen_utc DESC, id DESC
+            """, null, [.. args]);
+        using var r = cmd.ExecuteReader();
         var list = new List<(string, NotifyJob)>();
-        foreach (var row in table.Rows)
-        {
-            var seenText = table.Get(row, "FirstSeenUtc");
-            if (!DateTimeOffset.TryParse(seenText, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var seen) || seen.UtcDateTime < since)
-                continue;
-            if (!Passes(w, table, row)) continue;
-            var match = table.Get(row, "TitleMatch");
-            var key = AiJob.FromRow(table, row).Key;
-            lock (_lock)
-                if (_sent.Contains(key)) continue;
-            list.Add((key, new NotifyJob(table.Get(row, "Title"), FirstNonEmpty(table.Get(row, "Company"), table.Get(row, "Site")),
-                table.Get(row, "Location"), table.Get(row, "Url"), match, table.Get(row, "TitleReason"), table.Get(row, "Site"),
-                table.Get(row, "DaysSincePosted"), seenText)));
-        }
-        return [.. list.DistinctBy(j => j.Item1)
-            .OrderByDescending(j => Rank.GetValueOrDefault(j.Item2.TitleMatch))
-            .ThenByDescending(j => j.Item2.FirstSeenUtc, StringComparer.Ordinal)];
+        while (r.Read()) list.Add((r.GetString(0), ReadJob(r, 0)));
+        return [.. list.DistinctBy(j => j.Item1)];
     }
-
-    /// <summary>Whether a job meets the title-match choice and every other condition.</summary>
-    private static bool Passes(WebhookSettings w, CsvTable table, string[] row) =>
-        table.Get(row, CsvJobStore.RemovedColumn).Length == 0 &&
-        (w.EveryNewJob || w.Matches.Contains(table.Get(row, "TitleMatch"), StringComparer.OrdinalIgnoreCase)) && w.Filter.Accepts(table, row);
 
     /// <summary>
     /// What these settings would have sent for the jobs found in the last <paramref name="days"/> days (whether or not they
@@ -165,30 +138,34 @@ public sealed class JobNotifier(
     public object Preview(WebhookSettings w, int days)
     {
         w = w with { Filter = (w.Filter ?? new NotifyFilter()).Normalized(), Matches = w.Matches ?? [] };
-        if (!File.Exists(Csv)) return new { days, found = 0, matched = 0, waiting = 0, sample = Array.Empty<string>() };
-        var table = CsvTable.Read(Csv);
-        var since = DateTime.UtcNow.AddDays(-days);
-        int found = 0, waiting = 0;
-        var matched = new List<string[]>();
-        foreach (var row in table.Rows)
+        var now = DateTime.UtcNow;
+        var since = JobDb.Stamp(now.AddDays(-days));
+        using var c = db.Open();
+        var found = JobDb.Count(c, "SELECT count(*) FROM jobs WHERE first_seen_utc >= $s", null, ("$s", since));
+
+        var args = new List<(string, object?)> { ("$s", since) };
+        var where = JobSql.Where(w.ToJobFilter(), args, now);
+        var matched = JobDb.Count(c, $"SELECT count(*) FROM jobs WHERE first_seen_utc >= $s AND {where}", null, [.. args]);
+        var sample = new List<string>();
+        using (var cmd = JobDb.Command(c, $"""
+                   SELECT title_match, title, {JobSql.ShownCompany} FROM jobs WHERE first_seen_utc >= $s AND {where}
+                   ORDER BY {JobSql.MatchRank} DESC, first_seen_utc DESC LIMIT 5
+                   """, null, [.. args]))
+        using (var r = cmd.ExecuteReader())
+            while (r.Read())
+                sample.Add((JobDb.Str(r, 0) is { Length: > 0 } m ? m + ": " : "") + $"{r.GetString(1)} ({r.GetString(2)})");
+
+        long waiting = 0;
+        if (!w.EveryNewJob)
         {
-            if (!DateTimeOffset.TryParse(table.Get(row, "FirstSeenUtc"), CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var seen)
-                || seen.UtcDateTime < since) continue;
-            found++;
-            if (Passes(w, table, row)) matched.Add(row);
-            else if (!w.EveryNewJob && table.Get(row, "TitleMatch").Length == 0 && w.Filter.Accepts(table, row)) waiting++;
+            var wargs = new List<(string, object?)> { ("$s", since) };
+            var other = JobSql.Where(w.Filter.ToJobFilter(), wargs, now);
+            waiting = JobDb.Count(c, $"SELECT count(*) FROM jobs WHERE first_seen_utc >= $s AND ifnull(title_match, '') = '' AND {other}", null, [.. wargs]);
         }
-        var sample = matched
-            .OrderByDescending(r => Rank.GetValueOrDefault(table.Get(r, "TitleMatch")))
-            .ThenByDescending(r => table.Get(r, "FirstSeenUtc"), StringComparer.Ordinal)
-            .Take(5)
-            .Select(r => (table.Get(r, "TitleMatch") is { Length: > 0 } m ? m + ": " : "") +
-                         $"{table.Get(r, "Title")} ({FirstNonEmpty(table.Get(r, "Company"), table.Get(r, "Site"))})")
-            .ToArray();
-        return new { days, found, matched = matched.Count, waiting, sample };
+        return new { days, found, matched, waiting, sample };
     }
 
-    private async Task<bool> SendAsync(WebhookSettings w, List<(string Key, NotifyJob Job)> jobs, CancellationToken ct)
+    private async Task<bool> SendAsync(long automation, WebhookSettings w, List<(string Key, NotifyJob Job)> jobs, CancellationToken ct)
     {
         List<List<(string Key, NotifyJob Job)>> batches = w.Summary || jobs.Count > MaxSingle
             ? [jobs]
@@ -205,7 +182,6 @@ public sealed class JobNotifier(
                 if (_recent.Count > 50) _recent.RemoveRange(0, _recent.Count - 50);
                 if (ok)
                 {
-                    foreach (var b in batch) _sent.Add(b.Key);
                     _lastSentUtc = now;
                     _failures = 0;
                     _retryAfterUtc = null;
@@ -224,7 +200,7 @@ public sealed class JobNotifier(
                 logger.LogWarning("Webhook call about {Count} job(s) failed: {Error}", batch.Count, error);
                 return false;
             }
-            AppendLog(records);
+            RecordSent(automation, records);
             logger.LogInformation("Webhook: sent {Count} job(s), first: {Title}", batch.Count, batch[0].Job.Title);
         }
         return true;
@@ -332,20 +308,16 @@ public sealed class JobNotifier(
         var w = AutomationStore.Normalize(settings);
         if (AutomationStore.Problem(w) is { } problem) return (false, problem);
         NotifyJob? sample = null;
-        if (File.Exists(Csv))
+        try
         {
-            try
-            {
-                var table = CsvTable.Read(Csv);
-                var row = table.Rows.Where(r => table.Get(r, "TitleMatch") == "High").MaxBy(r => table.Get(r, "FirstSeenUtc"), StringComparer.Ordinal);
-                if (row is not null)
-                    sample = new NotifyJob(table.Get(row, "Title"), FirstNonEmpty(table.Get(row, "Company"), table.Get(row, "Site")), table.Get(row, "Location"),
-                        table.Get(row, "Url"), "High", table.Get(row, "TitleReason"), table.Get(row, "Site"), table.Get(row, "DaysSincePosted"), table.Get(row, "FirstSeenUtc"));
-            }
-            catch (IOException)
-            {
-                // a sample job is a nicety; the placeholder below will do
-            }
+            using var c = db.Open();
+            using var cmd = JobDb.Command(c, $"SELECT {JobColumnsSql} FROM jobs WHERE title_match = 'High' ORDER BY first_seen_utc DESC, id DESC LIMIT 1");
+            using var r = cmd.ExecuteReader();
+            if (r.Read()) sample = ReadJob(r, 0);
+        }
+        catch (SqliteException)
+        {
+            // a sample job is a nicety; the placeholder below will do
         }
         sample ??= new NotifyJob("Example job title", "Example company", "Remote", "https://example.com/jobs/123", "High",
             "An example of the reason for the match", "Example", "1", DateTime.UtcNow.ToString("yyyy-MM-ddTHH:mm:ssZ", CultureInfo.InvariantCulture));
@@ -363,55 +335,70 @@ public sealed class JobNotifier(
 
     public object Status()
     {
+        long sentTotal;
+        try
+        {
+            using var c = db.Open();
+            sentTotal = JobDb.Count(c, "SELECT count(*) FROM notifications_sent WHERE automation_id = $a", null, ("$a", store.AutomationId));
+        }
+        catch (SqliteException)
+        {
+            sentTotal = 0;
+        }
         lock (_lock)
         {
             return new
             {
-                sentTotal = _sent.Count, lastSentUtc = _lastSentUtc, lastError = _lastError, lastErrorUtc = _lastErrorUtc,
+                sentTotal, lastSentUtc = _lastSentUtc, lastError = _lastError, lastErrorUtc = _lastErrorUtc,
                 retryAfterUtc = _retryAfterUtc, failing = _failures > 0,
                 recent = _recent.AsEnumerable().Reverse().Take(15).ToList(),
             };
         }
     }
 
-    private void LoadLog()
+    /// <summary>The latest notifications sent, for the panel's history.</summary>
+    private void LoadRecent()
     {
-        if (!File.Exists(LogFile)) return;
         try
         {
-            foreach (var line in File.ReadLines(LogFile))
+            using var c = db.Open();
+            using var cmd = JobDb.Command(c, """
+                SELECT sent_utc, job_key, ifnull(title, ''), ifnull(company, ''), ifnull(match, '') FROM notifications_sent
+                WHERE automation_id = $a ORDER BY sent_utc DESC LIMIT 50
+                """, null, ("$a", store.AutomationId));
+            using var r = cmd.ExecuteReader();
+            var rows = new List<NotificationRecord>();
+            while (r.Read())
+                rows.Add(new NotificationRecord(JobDb.ParseStamp(r.GetString(0)) ?? DateTime.MinValue, r.GetString(1), r.GetString(2), r.GetString(3),
+                    r.GetString(4), true, null));
+            rows.Reverse();
+            lock (_lock)
             {
-                try
-                {
-                    if (JsonSerializer.Deserialize<NotificationRecord>(line, Json) is { Ok: true } r)
-                    {
-                        _sent.Add(r.Key);
-                        _recent.Add(r);
-                    }
-                }
-                catch (JsonException)
-                {
-                    // a damaged line (e.g. power loss mid-write) is skipped
-                }
+                _recent.AddRange(rows);
+                _lastSentUtc = _recent.LastOrDefault()?.At;
             }
-            if (_recent.Count > 50) _recent.RemoveRange(0, _recent.Count - 50);
-            _lastSentUtc = _recent.LastOrDefault()?.At;
         }
-        catch (IOException ex)
+        catch (SqliteException ex)
         {
-            logger.LogWarning("Could not read {File}: {Error}", LogFile, ex.Message);
+            logger.LogWarning("Could not read the sent notifications: {Error}", ex.Message);
         }
     }
 
-    private void AppendLog(IEnumerable<NotificationRecord> records)
+    private void RecordSent(long automation, IEnumerable<NotificationRecord> records)
     {
         try
         {
-            File.AppendAllLines(LogFile, records.Select(r => JsonSerializer.Serialize(r, Json)));
+            using var c = db.Open();
+            using var tx = c.BeginTransaction();
+            foreach (var r in records)
+                JobDb.Exec(c, """
+                    INSERT OR REPLACE INTO notifications_sent(automation_id, job_key, sent_utc, title, company, match) VALUES($a, $k, $t, $title, $co, $m)
+                    """, tx, ("$a", automation), ("$k", r.Key), ("$t", JobDb.Stamp(r.At)), ("$title", r.Title), ("$co", r.Company), ("$m", r.Match));
+            tx.Commit();
         }
-        catch (IOException ex)
+        catch (SqliteException ex)
         {
-            logger.LogWarning("Could not record sent notifications in {File}: {Error}", LogFile, ex.Message);
+            logger.LogWarning("Could not record sent notifications: {Error}", ex.Message);
         }
     }
 

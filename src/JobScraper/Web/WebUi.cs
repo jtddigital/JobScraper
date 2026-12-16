@@ -30,7 +30,7 @@ public sealed record ContextSaveRequest(string? Text, string? BaseSha);
 
 public sealed record RestoreRequest(string Id);
 
-/// <summary>The web UI: a static page (wwwroot) plus a small JSON API over the jobs CSV and the AI runner.</summary>
+/// <summary>The web UI: a static page (wwwroot) plus a small JSON API over the jobs database and the AI runner.</summary>
 public static class WebUi
 {
     /// <summary>Header the page sends with every change; other websites cannot add it to a request without a CORS grant.</summary>
@@ -70,9 +70,9 @@ public static class WebUi
             {
                 return Results.Ok(new { changed = board.SetShortList(req.Keys, req.On) });
             }
-            catch (IOException)
+            catch (Exception ex) when (JobBoard.IsBusy(ex))
             {
-                return Results.Conflict(new { error = "jobs.csv is open in another program (Excel?). Close it and try again." });
+                return Results.Conflict(new { error = "The database is busy; try again in a moment." });
             }
         });
 
@@ -134,9 +134,9 @@ public static class WebUi
             {
                 return Results.BadRequest(new { error = ex.Message });
             }
-            catch (IOException ex)
+            catch (Microsoft.Data.Sqlite.SqliteException ex)
             {
-                return Results.Conflict(new { error = $"Couldn't save {Path.GetFileName(store.FilePath)}: {ex.Message}" });
+                return Results.Conflict(new { error = $"Couldn't save the settings: {ex.Message}" });
             }
             return Results.Ok(AutomationState(store, screener, notifier));
         });
