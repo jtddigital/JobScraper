@@ -25,7 +25,7 @@ public static class FieldPostProcessor
             null or "" => value,
             "epochms" => long.TryParse(value, out var ms) ? DateTimeOffset.FromUnixTimeMilliseconds(ms).UtcDateTime.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) : value,
             "epochs" => long.TryParse(value, out var s) ? DateTimeOffset.FromUnixTimeSeconds(s).UtcDateTime.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) : value,
-            "date" => DateTimeOffset.TryParse(value, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var d) ? d.UtcDateTime.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) : value,
+            "date" => ParseDate(value) is { } d ? d.UtcDateTime.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) : value,
             "absoluteurl" => Absolute(value, pageUri),
             "lower" => value.ToLowerInvariant(),
             "upper" => value.ToUpperInvariant(),
@@ -34,6 +34,20 @@ public static class FieldPostProcessor
 
         if (spec.Format is not null) value = spec.Format.Replace("{0}", value);
         return Normalize(value);
+    }
+
+    /// <summary>A date in ISO or another common form, including RSS's "Mon, 07 Dec 2026 11:30:20 -0500" (and "GMT"/"EST").</summary>
+    public static DateTimeOffset? ParseDate(string value)
+    {
+        var v = value.Trim();
+        if (DateTimeOffset.TryParse(v, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var d)) return d;
+        // RFC 822 offsets without a colon, and US zone names.
+        v = Regex.Replace(v, @"\s([+-])(\d{2})(\d{2})$", " $1$2:$3");
+        v = Regex.Replace(v, @"\s(EST|EDT|CST|CDT|MST|MDT|PST|PDT)$", m => " " + m.Groups[1].Value switch
+        {
+            "EST" => "-05:00", "EDT" => "-04:00", "CST" => "-06:00", "CDT" => "-05:00", "MST" => "-07:00", "MDT" => "-06:00", "PST" => "-08:00", _ => "-07:00",
+        });
+        return DateTimeOffset.TryParse(v, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out d) ? d : null;
     }
 
     public static string Absolute(string url, Uri baseUri) =>

@@ -239,7 +239,7 @@ public sealed partial class TemplateLoader(ILogger<TemplateLoader> logger)
         var problems = new List<string>();
         if (string.IsNullOrWhiteSpace(t.Name)) problems.Add("'name' is required");
         if (string.IsNullOrWhiteSpace(t.Request.Url)) problems.Add("'request.url' is required");
-        if (t.Type is not ("json" or "html")) problems.Add($"'type' must be 'json' or 'html', not '{t.Type}'");
+        if (t.Type is not ("json" or "html" or "xml")) problems.Add($"'type' must be 'json', 'html' or 'xml', not '{t.Type}'");
         if (!t.Fields.ContainsKey("title")) problems.Add("'fields.title' is required");
         if (!t.Fields.ContainsKey("id") && !t.Fields.ContainsKey("url")) problems.Add("'fields' needs an 'id' or 'url' to dedupe on");
         foreach (var key in t.Fields.Keys.Where(k => !Jobs.JobPosting.FieldNames.Contains(k, StringComparer.OrdinalIgnoreCase)))

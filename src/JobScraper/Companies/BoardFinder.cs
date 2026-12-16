@@ -40,6 +40,7 @@ public sealed partial class BoardFinder(SiteScraper scraper, SiteCatalog catalog
         (new(@"^https?://recruiting\.paylocity\.com/recruiting/jobs/(?:All|Details/\d+)/([0-9a-f-]{36})", RegexOptions.IgnoreCase), "paylocity", ["guid"]),
         (new(@"^https?://(recruiting2?\.ultipro\.com)/([A-Za-z0-9]+)/JobBoard/([0-9a-f-]{36})", RegexOptions.IgnoreCase), "ukg", ["host", "tenant", "board"]),
         (new(@"^https?://([A-Za-z0-9.-]+\.oraclecloud\.com)/hcmUI/CandidateExperience/[a-z]{2}/sites/([A-Za-z0-9_]+)", RegexOptions.IgnoreCase), "oracle", ["host", "site"]),
+        (new(@"^https?://((?!www\.|app\.|api\.|support\.|career\.)[A-Za-z0-9-]+\.(?:[a-z]{2}\.)?teamtailor\.com)(?:/|$)", RegexOptions.IgnoreCase), "teamtailor", ["host"]),
     ];
 
     private static readonly HashSet<string> NotBoards = new(StringComparer.OrdinalIgnoreCase)
@@ -97,6 +98,8 @@ public sealed partial class BoardFinder(SiteScraper scraper, SiteCatalog catalog
             found.Add(new BoardCandidate("eightfold", new(StringComparer.OrdinalIgnoreCase) { ["host"] = host, ["domain"] = dm.Groups[1].Value }, "page", page.ToString()));
         if (Regex.IsMatch(html, @"rmkcdn|successfactors|jobTitle-link", RegexOptions.IgnoreCase))
             found.Add(new BoardCandidate("successfactors", new(StringComparer.OrdinalIgnoreCase) { ["host"] = host }, "page", page.ToString()));
+        if (html.Contains("teamtailor-cdn.com", StringComparison.OrdinalIgnoreCase) && !host.EndsWith("teamtailor.com", StringComparison.OrdinalIgnoreCase))
+            found.Add(new BoardCandidate("teamtailor", new(StringComparer.OrdinalIgnoreCase) { ["host"] = host }, "page", page.ToString()));
         if (Regex.IsMatch(html, @"tbcdn\.talentbrew|radancy", RegexOptions.IgnoreCase))
             found.Add(new BoardCandidate("radancy", new(StringComparer.OrdinalIgnoreCase) { ["host"] = host }, "page", page.ToString()));
         return Distinct(found);
