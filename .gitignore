@@ -11,3 +11,6 @@ src/JobScraper/[Aa][Ii]/*
 
 # Claude Code per-machine settings
 .claude/settings.local.json
+
+# Home Assistant app package (tools/ha/package.py)
+dist/

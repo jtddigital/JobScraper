@@ -125,4 +125,6 @@ class Handler(BaseHTTPRequestHandler):
         self.send(200, b"ok", "text/plain")
 
 
-ThreadingHTTPServer(("127.0.0.1", int(sys.argv[1])), Handler).serve_forever()
+# FAKES_HOST=0.0.0.0 when the app runs in a container (tools/testing/ha_docker_test.sh).
+import os
+ThreadingHTTPServer((os.environ.get("FAKES_HOST", "127.0.0.1"), int(sys.argv[1])), Handler).serve_forever()

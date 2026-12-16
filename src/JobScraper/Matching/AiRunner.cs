@@ -311,7 +311,7 @@ public sealed class AiRunner(IServiceProvider services, AiSettings aiSettings, I
     private Dictionary<string, SiteTemplate> Templates()
     {
         var o = scraperOptions.Value;
-        return loader.LoadAll(Resolve(o.SitesDirectory), Resolve(o.PresetsDirectory))
+        return loader.LoadConfigured(o, Resolve)
             .GroupBy(t => t.Name, StringComparer.OrdinalIgnoreCase)
             .ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
     }

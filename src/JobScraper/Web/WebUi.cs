@@ -17,6 +17,15 @@ public sealed class UiOptions
 
     /// <summary>Where to listen. Keep it on localhost: the UI has no login, it is meant for this machine only.</summary>
     public string Url { get; set; } = "http://localhost:5080";
+
+    /// <summary>
+    /// "local" (the default): only requests for localhost are answered. "ingress" (the Home Assistant app): only requests
+    /// from Home Assistant's ingress proxy (<see cref="IngressProxy"/>) are answered; Home Assistant handles the login.
+    /// </summary>
+    public string Mode { get; set; } = "local";
+
+    /// <summary>The address Home Assistant's ingress proxy connects from.</summary>
+    public string IngressProxy { get; set; } = "172.30.32.2";
 }
 
 public sealed record ShortListRequest(string[] Keys, bool On);
@@ -53,7 +62,10 @@ public static class WebUi
 
     public static void Map(WebApplication app)
     {
-        app.Use(LocalOnly);
+        var ui = app.Configuration.GetSection(UiOptions.Section).Get<UiOptions>() ?? new UiOptions();
+        var ingress = ui.Mode.Equals("ingress", StringComparison.OrdinalIgnoreCase);
+        var proxy = System.Net.IPAddress.Parse(ui.IngressProxy);
+        app.Use((ctx, next) => ingress ? IngressOnly(ctx, next, proxy) : LocalOnly(ctx, next));
         app.UseDefaultFiles();
         app.UseStaticFiles();
 
@@ -205,6 +217,18 @@ public static class WebUi
             Guarded(() => store.SetEnabled(id, req.Enabled), store, screener, notifier));
         api.MapPost("/automations/{id:long}/delete", (AutomationStore store, AutoScreener screener, JobNotifier notifier, long id) =>
             Guarded(() => store.Delete(id), store, screener, notifier));
+        api.MapGet("/ha/notify-actions", async (HomeAssistant.HassApi hass, CancellationToken ct) =>
+        {
+            if (!hass.Available) return Results.Ok(new { actions = Array.Empty<object>(), error = "Only in the Home Assistant app." });
+            try
+            {
+                return Results.Ok(new { actions = await hass.NotifyActionsAsync(ct) });
+            }
+            catch (HttpRequestException ex)
+            {
+                return Results.Ok(new { actions = Array.Empty<object>(), error = $"Couldn't ask Home Assistant: {ex.Message}" });
+            }
+        });
         api.MapGet("/automations/{id:long}/history", (JobNotifier notifier, long id) => Results.Ok(notifier.History(id)));
         api.MapPost("/automations/preview", (JobNotifier notifier, JobAutomation req) => Results.Ok(notifier.Preview(req, 7)));
         api.MapPost("/automations/test", async (JobNotifier notifier, JobAutomation req, CancellationToken ct) =>
@@ -351,6 +375,7 @@ public static class WebUi
             ai = new { c.TitleModel, c.TitleEffort, c.Model, c.AnalysisEffort, c.AutoScreenDailyLimitUsd },
             defaults = new { d.TitleModel, d.TitleEffort, d.Model, d.AnalysisEffort, d.AutoScreenDailyLimitUsd },
             models = AiSettings.Models, efforts = AiSettings.Efforts, homeAssistant = File.Exists(keys.OptionsFile),
+            hassNotify = Environment.GetEnvironmentVariable("SUPERVISOR_TOKEN") is { Length: > 0 },
         };
     }
 
@@ -414,6 +439,37 @@ public static class WebUi
     /// The UI has no login, so it only serves this machine: the Host header must name localhost (defeats DNS rebinding),
     /// and changes must carry the page's own header and come from the same origin (defeats other sites posting to it).
     /// </summary>
+    /// <summary>
+    /// The Home Assistant app: Home Assistant's ingress proxy logs the user in and is the only client allowed (any other
+    /// address is refused), and changes still need the page's own header and must come from the page.
+    /// </summary>
+    private static async Task IngressOnly(HttpContext ctx, Func<Task> next, System.Net.IPAddress proxy)
+    {
+        var remote = ctx.Connection.RemoteIpAddress;
+        if (remote is not null && remote.IsIPv4MappedToIPv6) remote = remote.MapToIPv4();
+        if (remote is null || !remote.Equals(proxy))
+        {
+            ctx.Response.StatusCode = StatusCodes.Status403Forbidden;
+            await ctx.Response.WriteAsync("Open JobScraper from Home Assistant's sidebar.");
+            return;
+        }
+        if (!await ChangesFromThePage(ctx)) return;
+        ctx.Response.Headers.XContentTypeOptions = "nosniff";
+        if (ctx.Request.Path.StartsWithSegments("/api")) ctx.Response.Headers.CacheControl = "no-store";
+        await next();
+    }
+
+    /// <summary>Changes must carry the page's own header and come from the same origin (other sites can't add the header).</summary>
+    private static async Task<bool> ChangesFromThePage(HttpContext ctx)
+    {
+        if (HttpMethods.IsGet(ctx.Request.Method) || HttpMethods.IsHead(ctx.Request.Method)) return true;
+        var site = ctx.Request.Headers["Sec-Fetch-Site"].ToString();
+        if (ctx.Request.Headers[CsrfHeader] == "1" && site is "" or "same-origin" or "none") return true;
+        ctx.Response.StatusCode = StatusCodes.Status403Forbidden;
+        await ctx.Response.WriteAsync("Changes are only accepted from the JobScraper page itself.");
+        return false;
+    }
+
     private static async Task LocalOnly(HttpContext ctx, Func<Task> next)
     {
         var host = ctx.Request.Host.Host;
@@ -423,16 +479,7 @@ public static class WebUi
             await ctx.Response.WriteAsync("This UI only answers requests for localhost.");
             return;
         }
-        if (!HttpMethods.IsGet(ctx.Request.Method) && !HttpMethods.IsHead(ctx.Request.Method))
-        {
-            var site = ctx.Request.Headers["Sec-Fetch-Site"].ToString();
-            if (ctx.Request.Headers[CsrfHeader] != "1" || site is not ("" or "same-origin" or "none"))
-            {
-                ctx.Response.StatusCode = StatusCodes.Status403Forbidden;
-                await ctx.Response.WriteAsync("Changes are only accepted from the JobScraper page itself.");
-                return;
-            }
-        }
+        if (!await ChangesFromThePage(ctx)) return;
         ctx.Response.Headers.XContentTypeOptions = "nosniff";
         if (ctx.Request.Path.StartsWithSegments("/api")) ctx.Response.Headers.CacheControl = "no-store";
         await next();

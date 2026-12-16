@@ -39,7 +39,7 @@ public sealed class ScraperWorker(
             IReadOnlyList<SiteTemplate> sites;
             try
             {
-                sites = loader.LoadAll(ResolvePath(o.SitesDirectory), ResolvePath(o.PresetsDirectory));
+                sites = loader.LoadConfigured(o, ResolvePath);
             }
             catch (Exception ex)
             {

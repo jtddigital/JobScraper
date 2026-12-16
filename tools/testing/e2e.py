@@ -9,6 +9,7 @@
 Never point this at src/JobScraper/output: it only ever touches SCRATCH. Uses ports 5094 (app) and 5095 (fakes).
 """
 import csv
+import glob
 import json
 import os
 import re
@@ -550,6 +551,81 @@ def cmd_settings(scratch):
         check(key not in log and key not in csv_text, f"key ...{key[-4:]} not in the log or jobs.csv")
 
 
+def cmd_ha(scratch):
+    """The Home Assistant app's code paths on this PC: ingress mode behind the simulated proxy, /data and /config folders,
+    the options file, built-in notifications and sensors (fake Core API), the one-time import. See ha_check.py."""
+    sys.path.insert(0, HERE)
+    import ha_check
+    app = app_dir(scratch)
+    root = os.path.join(scratch, "ha")
+    shutil.rmtree(root, ignore_errors=True)
+    data, config = os.path.join(root, "data"), os.path.join(root, "config")
+    ha_check.setup(data, config, FAKE)
+    log_path = os.path.join(root, "app.log")
+    proxy_port, core_port = 5097, 5096
+    env = {k: v for k, v in os.environ.items() if k != "ANTHROPIC_API_KEY"}
+    env.update({
+        "Ui__Mode": "ingress", "Ui__IngressProxy": "127.0.0.1", "Ui__Url": BASE, "Scraper__TickSeconds": "5",
+        "Scraper__Database": os.path.join(data, "jobscraper.db"), "Scraper__OutputCsv": os.path.join(data, "jobs.csv"),
+        "Scraper__SitesDirectory": os.path.join(config, "base-sites"), "Scraper__ExtraSitesDirectory": os.path.join(config, "sites"),
+        "Scraper__ExtraPresetsDirectory": os.path.join(config, "presets"),
+        "Ai__ResumePath": os.path.join(data, "ai", "resume"), "Ai__ContextPath": os.path.join(data, "ai", "context"),
+        "Ai__HistoryPath": os.path.join(data, "ai", "history"),
+        "HomeAssistant__OptionsFile": os.path.join(data, "options.json"), "HomeAssistant__ImportFolders": os.path.join(config, "import"),
+        "HomeAssistant__CoreApi": f"http://127.0.0.1:{core_port}/core/api", "SUPERVISOR_TOKEN": "test-supervisor-token",
+        "ANTHROPIC_BASE_URL": FAKE, "DOTNET_ENVIRONMENT": "Production",
+    })
+
+    def start():
+        log = open(log_path, "a", encoding="utf-8")
+        return subprocess.Popen([os.path.join(app, EXE)], cwd=app, env=env, stdout=log, stderr=subprocess.STDOUT)
+
+    fakes = start_fakes()
+    sim = subprocess.Popen([sys.executable, os.path.join(HERE, "ingress_sim.py"), str(proxy_port), str(core_port), f"http://127.0.0.1:{APP_PORT}"],
+                           stdout=subprocess.DEVNULL)
+    try:
+        cmd_ha_scenarios(start, proxy_port, core_port, data, config, log_path, ha_check)
+    finally:
+        stop(sim)
+        stop(fakes)
+    failures.extend(ha_check.failures)
+
+
+def cmd_ha_scenarios(start, proxy_port, core_port, data, config, log_path, ha_check):
+    p = start()
+    proxy = f"http://127.0.0.1:{proxy_port}/api/hassio_ingress/Zk3pQx9tLm2Wv8sR"
+    try:
+        args = type("A", (), {"proxy": proxy, "core": f"http://127.0.0.1:{core_port}", "fakes": FAKE,
+                              "direct": f"http://[::1]:{APP_PORT}", "data": data, "config": config, "log": log_path})()
+        ha_check.run_checks(args)
+        # For the second scenario: a key saved in this database must not travel with it.
+        http("/api/settings/api-key", {"key": "sk-ant-test-dummy-saved-key-9999"}, base=proxy)
+        http("/api/views", {"name": "Kept view", "filter": {"starred": "yes"}}, base=proxy)
+        st, stats = http("/api/stats", base=proxy)
+        total = stats.get("total")
+    finally:
+        stop(p)
+
+    # Scenario 2: importing a jobscraper.db copied from the PC (with a -wal file and a saved key).
+    os.makedirs(os.path.join(config, "import"), exist_ok=True)
+    for suffix in ("", "-wal", "-shm"):
+        if os.path.exists(os.path.join(data, "jobscraper.db" + suffix)):
+            shutil.copy2(os.path.join(data, "jobscraper.db" + suffix), os.path.join(config, "import", "jobscraper.db" + suffix))
+    p = start()
+    try:
+        ok = wait_for(lambda: http("/api/scraper", base=proxy)[0] == 200, 120, "app restarted")
+        st, stats = http("/api/stats", base=proxy)
+        check(stats.get("total", 0) >= total, f"database import: {stats.get('total')} jobs (had {total})")
+        st, s = http("/api/settings", base=proxy)
+        check(not s["apiKey"]["saved"] and s["apiKey"]["source"] == "homeassistant", "the key saved in the imported database was not imported")
+        st, views = http("/api/views", base=proxy)
+        check(any(v["name"] == "Kept view" for v in views), "saved views came along")
+        check(len(glob.glob(os.path.join(data, "jobscraper.db.before-import-*"))) >= 1, "the database that was there is kept beside it")
+        check(len(glob.glob(os.path.join(config, "import.imported-*"))) == 2, "the import folder was renamed again")
+    finally:
+        stop(p)
+
+
 if __name__ == "__main__":
     what, scratch = sys.argv[1], os.path.abspath(sys.argv[2])
     os.makedirs(scratch, exist_ok=True)
@@ -563,5 +639,7 @@ if __name__ == "__main__":
         cmd_export(scratch)
     elif what == "settings":
         cmd_settings(scratch)
+    elif what == "ha":
+        cmd_ha(scratch)
     print("FAILED: " + "; ".join(failures) if failures else "all checks passed")
     sys.exit(1 if failures else 0)
