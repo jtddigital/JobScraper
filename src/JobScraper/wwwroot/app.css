@@ -185,7 +185,8 @@ select.cf { padding-right: 2px; }
 
 .empty { text-align: center; padding: 40px 20px; color: var(--muted); }
 .pager { display: flex; gap: 8px; align-items: center; justify-content: flex-end; padding: 10px 0 4px; }
-.pager #count { margin-right: auto; color: var(--muted); }
+.pager #count { color: var(--muted); }
+.pager .f-active { margin-right: auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 55%; }
 .pager select { padding: 5px 8px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); }
 
 /* Drawer */

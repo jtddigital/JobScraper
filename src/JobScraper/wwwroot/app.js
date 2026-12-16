@@ -248,7 +248,8 @@ function syncFilters() {
   $("#page-size").value = String(state.pageSize);
   $$("#cf-match input[type=checkbox]").forEach((c) => (c.checked = f.matches.includes(c.value)));
   $("#cf-match .multi-btn").textContent = matchLabel() + " ▾";
-  $("#cf-status").value = f.status || "";
+  const statusSelect = $("#cf-status");
+  if (statusSelect) statusSelect.value = f.status || "";
   for (const th of $$("thead th[data-col]")) {
     const i = state.sorts.findIndex((s) => s.col === th.dataset.col);
     const s = state.sorts[i];
@@ -272,31 +273,37 @@ function reload(keepView = false) {
   loadJobs();
 }
 
-// Text filters keep what's typed right away (so a reload never wipes a box you're still typing in) and reload after a pause.
-let typingTimer;
-function onType(id, key) {
-  $(id).addEventListener("input", (e) => {
-    state.f[key] = e.target.value;
-    clearTimeout(typingTimer);
-    typingTimer = setTimeout(reload, 300);
+// The filter is rebuilt from the visible controls on every change, so it's always exactly what they show: nothing set
+// earlier (by a saved view, a header shortcut, an older version of the page) can stay in effect unseen.
+function readControls() {
+  const v = (id) => $(id)?.value ?? "";
+  const f = { ...DEFAULT_FILTER, matches: $$("#cf-match input:checked").map((c) => c.value) };
+  Object.assign(f, {
+    q: v("#f-q"), posting: v("#f-posting"), title: v("#cf-title"), titleNot: v("#cf-title-x"), company: v("#cf-company"),
+    companyNot: v("#cf-company-x"), location: v("#cf-location"), locationNot: v("#cf-location-x"), starred: v("#cf-star"),
+    status: v("#cf-status"), foundWithin: v("#cf-found") === "" ? null : Number(v("#cf-found")),
   });
+  setPosted(f, v("#cf-posted"));
+  // "custom" is an AI fit combination from a saved view that the list can't offer; it stays until another choice is made.
+  if (v("#cf-fit") === "custom") Object.assign(f, { analyzed: state.f.analyzed, minResumeFit: state.f.minResumeFit, minContextFit: state.f.minContextFit });
+  else setFit(f, v("#cf-fit"));
+  return f;
 }
-onType("#f-q", "q");
-onType("#cf-title", "title");
-onType("#cf-company", "company");
-onType("#cf-location", "location");
-onType("#cf-title-x", "titleNot");
-onType("#cf-company-x", "companyNot");
-onType("#cf-location-x", "locationNot");
-$("#f-posting").addEventListener("change", (e) => { state.f.posting = e.target.value; reload(); });
-$("#cf-star").addEventListener("change", (e) => { state.f.starred = e.target.value; reload(); });
-$("#cf-posted").addEventListener("change", (e) => { setPosted(state.f, e.target.value); reload(); });
-$("#cf-found").addEventListener("change", (e) => { state.f.foundWithin = e.target.value === "" ? null : Number(e.target.value); reload(); });
-$("#cf-status").addEventListener("change", (e) => { state.f.status = e.target.value; reload(); });
-$("#cf-fit").addEventListener("change", (e) => {
-  if (e.target.value !== "custom") setFit(state.f, e.target.value);
+
+function fromControls() {
+  state.f = readControls();
   reload();
-});
+}
+
+// Text boxes wait for a pause in typing; lists and checkboxes apply at once. Every change re-reads every control.
+let typingTimer;
+for (const id of ["#f-q", "#cf-title", "#cf-company", "#cf-location", "#cf-title-x", "#cf-company-x", "#cf-location-x"])
+  $(id).addEventListener("input", () => {
+    clearTimeout(typingTimer);
+    typingTimer = setTimeout(fromControls, 300);
+  });
+for (const id of ["#f-posting", "#cf-star", "#cf-posted", "#cf-found", "#cf-status", "#cf-fit"])
+  $(id).addEventListener("change", () => { clearTimeout(typingTimer); fromControls(); });
 
 // Click: sort by this column (again: reverse; a third time: stop sorting). Shift+click: add it as the next sort key,
 // or reverse / remove it if it's already one.
@@ -329,15 +336,13 @@ multi.querySelector(".multi-btn").addEventListener("click", () => {
   menu.hidden = !menu.hidden;
   multi.querySelector(".multi-btn").setAttribute("aria-expanded", String(!menu.hidden));
 });
-multi.querySelector(".multi-menu").addEventListener("change", () => {
-  state.f.matches = $$("#cf-match input:checked").map((c) => c.value);
-  reload();
-});
+multi.querySelector(".multi-menu").addEventListener("change", fromControls);
 multi.querySelector(".multi-links").addEventListener("click", (e) => {
   const set = e.target.closest("[data-set]")?.dataset.set;
   if (!set) return;
-  state.f.matches = set === "all" ? [] : ["High", "Medium"];
-  reload();
+  const wanted = set === "all" ? [] : ["High", "Medium"];
+  $$("#cf-match input[type=checkbox]").forEach((c) => (c.checked = wanted.includes(c.value)));
+  fromControls();
 });
 document.addEventListener("click", (e) => {
   if (!multi.contains(e.target)) multi.querySelector(".multi-menu").hidden = true;
@@ -496,6 +501,9 @@ function renderRows() {
   $("#empty").hidden = state.items.length > 0;
   const from = state.total ? (state.page - 1) * state.pageSize + 1 : 0;
   $("#count").textContent = `${fmt(from)}–${fmt(Math.min(state.page * state.pageSize, state.total))} of ${fmt(state.total)} jobs`;
+  const active = describeFilter(state.f);
+  $("#count").title = active ? `Showing: ${active}` : "Showing all jobs";
+  $("#f-active").textContent = active ? `Filtering: ${active}` : "";
   $("#prev").disabled = state.page <= 1;
   $("#next").disabled = state.page * state.pageSize >= state.total;
 }
@@ -508,6 +516,27 @@ $("#rows").addEventListener("click", (e) => {
   else if (e.target.closest(".star")) toggleStar(tr.dataset.key);
   else openDrawer(tr.dataset.key);
 });
+
+// What the filter keeps, in words (shown under the table, so nothing filters unseen).
+function describeFilter(f) {
+  const parts = [];
+  const m = f.matches ?? [];
+  if (m.length && m.length < MATCHES.length) parts.push(`title match ${m.join("/")}`);
+  if (f.q?.trim()) parts.push(`search "${f.q.trim()}"`);
+  for (const [k, label] of [["title", "title has"], ["titleNot", "title has none of"], ["company", "company"], ["companyNot", "company not"],
+    ["location", "location"], ["locationNot", "location not"], ["site", "site"]])
+    if (f[k]?.trim()) parts.push(`${label} ${f[k].trim()}`);
+  if (f.postedUnknown) parts.push("no posting date");
+  else if (f.postedWithin != null) parts.push(`posted ≤ ${f.postedWithin} days${f.includeUndated ? " or no date" : ""}`);
+  if (f.foundWithin != null) parts.push(`found in ${f.foundWithin} days`);
+  if (f.starred) parts.push(f.starred === "yes" ? "starred" : "not starred");
+  if (f.analyzed != null) parts.push(f.analyzed ? "analyzed" : "not analyzed");
+  if (f.minResumeFit != null) parts.push(`resume fit ≥ ${f.minResumeFit}`);
+  if (f.minContextFit != null) parts.push(`context fit ≥ ${f.minContextFit}`);
+  if (f.posting) parts.push(f.posting === "open" ? "still posted" : "no longer posted");
+  if (f.status) parts.push({ none: "not marked", applied: "applied", rejected: "not interested", active: "not interested hidden" }[f.status] ?? f.status);
+  return parts.join(" · ");
+}
 
 // ---------- shortlist ----------
 
@@ -538,7 +567,8 @@ async function toggleStar(key) {
   try {
     await api("api/shortlist", { keys: [key], on });
     toast(on ? "Added to your shortlist" : "Removed from your shortlist");
-    loadStats();
+    if (state.f.starred) loadJobs(); // the job may no longer belong in the list
+    else loadStats();
   } catch (e) {
     showStar(key, !on);
     toast(e.message, true);
@@ -582,7 +612,8 @@ async function setStatus(key, status) {
   try {
     await api("api/status", { keys: [key], status: next });
     toast(next ? `Marked as ${STATUS_LABEL[next].toLowerCase()}` : "Mark cleared");
-    loadStats();
+    if (state.f.status) loadJobs(); // the job may no longer belong in the list
+    else loadStats();
   } catch (e) {
     showStatus(key, before);
     toast(e.message, true);
