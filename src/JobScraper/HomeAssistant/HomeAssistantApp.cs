@@ -63,6 +63,15 @@ public static class HomeAssistantApp
         }
     }
 
+    /// <summary>resume.pdf/.docx/.md/.txt or context.* (the example outline excepted).</summary>
+    private static bool IsProfileFile(string path)
+    {
+        var name = Path.GetFileName(path).ToLowerInvariant();
+        return (name.StartsWith("resume.", StringComparison.Ordinal) || name.StartsWith("context.", StringComparison.Ordinal))
+               && !name.EndsWith(".example.md", StringComparison.Ordinal)
+               && CandidateProfile.FileExtensions.Contains(Path.GetExtension(name));
+    }
+
     private static void Import(string folder, ScraperOptions o, AiOptions ai, Func<string, string> resolve, ILogger logger)
     {
         var stamp = DateTime.UtcNow.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture);
@@ -72,7 +81,9 @@ public static class HomeAssistantApp
         var outputDir = Path.GetDirectoryName(Path.GetFullPath(resolve(o.OutputCsv)))!;
         var sourceDb = Find("jobscraper.db", "output/jobscraper.db");
         var legacyDir = Find("output/jobs.csv") is not null ? Path.Combine(folder, "output") : Find("jobs.csv") is not null ? folder : null;
-        var aiDir = Find("ai", "Ai", "AI");
+        var aiDir = Find("ai", "Ai", "AI")
+                    // A resume or context put straight into the import folder counts too.
+                    ?? (Directory.EnumerateFiles(folder).Any(IsProfileFile) ? folder : null);
         if (sourceDb is null && legacyDir is null && aiDir is null)
         {
             logger.LogWarning("Import folder {Folder} has no jobscraper.db, output/ or ai/ folder; nothing to import", folder);
@@ -137,8 +148,7 @@ public static class HomeAssistantApp
             foreach (var file in Directory.EnumerateFiles(aiDir))
             {
                 var name = Path.GetFileName(file);
-                if (name.StartsWith("resume.", StringComparison.OrdinalIgnoreCase) || name.StartsWith("context.", StringComparison.OrdinalIgnoreCase))
-                    File.Copy(file, Path.Combine(resume, name.ToLowerInvariant()), overwrite: true);
+                if (IsProfileFile(file)) File.Copy(file, Path.Combine(resume, name.ToLowerInvariant()), overwrite: true);
             }
             var sourceHistory = Directory.EnumerateDirectories(aiDir).FirstOrDefault(d => Path.GetFileName(d).Equals("history", StringComparison.OrdinalIgnoreCase));
             if (sourceHistory is not null)
@@ -152,6 +162,7 @@ public static class HomeAssistantApp
         }
 
         var done = $"{folder.TrimEnd('/', '\\')}.imported-{stamp}";
+        Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(resolve(ai.ResumePath)))!);
         Directory.Move(folder, done);
         logger.LogInformation("Import finished; the folder was renamed to {Folder} so it isn't imported again", done);
     }

@@ -625,6 +625,38 @@ def cmd_ha_scenarios(start, proxy_port, core_port, data, config, log_path, ha_ch
     finally:
         stop(p)
 
+    # Scenario 3: a fresh /data/ai (no folder yet): uploading a resume from the page must work.
+    shutil.rmtree(os.path.join(data, "ai"), ignore_errors=True)
+    p = start()
+    try:
+        wait_for(lambda: http("/api/scraper", base=proxy)[0] == 200, 120, "app restarted")
+        req = urllib.request.Request(proxy + "/api/profile/resume?name=" + urllib.request.quote("My Resume.md"), method="POST",
+                                     data=b"# Sam Sample\nIT systems engineer.\n",
+                                     headers={"X-JobScraper": "1", "Content-Type": "application/octet-stream"})
+        try:
+            with urllib.request.urlopen(req, timeout=60) as r:
+                st, body = r.status, json.loads(r.read())
+        except urllib.error.HTTPError as e:
+            st, body = e.code, json.loads(e.read() or b"{}")
+        check(st == 200 and os.path.exists(os.path.join(data, "ai", "resume.md")),
+              f"uploading a resume when /data/ai doesn't exist yet ({st} {body.get('error') or body.get('message')})")
+    finally:
+        stop(p)
+
+    # Scenario 4: a context put straight into the import folder (not in an ai/ subfolder) is imported.
+    os.makedirs(os.path.join(config, "import"), exist_ok=True)
+    open(os.path.join(config, "import", "context.md"), "w").write("# Loose context\nRemote only.\n")
+    p = start()
+    try:
+        wait_for(lambda: http("/api/scraper", base=proxy)[0] == 200, 120, "app restarted")
+        path = os.path.join(data, "ai", "context.md")
+        check(os.path.exists(path) and "Loose context" in open(path).read(), "a context.md loose in the import folder was imported")
+        st, prof = http("/api/profile", base=proxy)
+        check(st == 200 and prof["resume"]["fileName"] == "resume.md" and prof["context"]["fileName"] == "context.md",
+              "the Resume & context panel shows both")
+    finally:
+        stop(p)
+
 
 if __name__ == "__main__":
     what, scratch = sys.argv[1], os.path.abspath(sys.argv[2])
