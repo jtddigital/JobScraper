@@ -9,7 +9,7 @@ resume with Claude, and tells your phone about the ones that match. Open it from
    [this link](https://my.home-assistant.io/redirect/supervisor_add_addon_repository/?repository_url=https%3A%2F%2Fgithub.com%2Fjtddigital%2FJobScraper) (it opens your Home Assistant), or go to **Settings › Apps › App store**, open the menu (⋮),
    select **Repositories** and add `https://github.com/jtddigital/JobScraper`.
 2. Find **JobScraper** in the app store and select **Install**. Home Assistant downloads the ready-built image for your
-   machine (amd64 or aarch64, about 120 MB).
+   machine (amd64 or aarch64, about 100 MB to download).
 3. Turn on **Show in sidebar**, then **Start**. Open **Jobs** in the sidebar.
 
 New versions show up as updates in the app store.
