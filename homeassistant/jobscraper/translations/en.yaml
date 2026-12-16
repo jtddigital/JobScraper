@@ -1,0 +1,9 @@
+configuration:
+  anthropic_api_key:
+    name: Anthropic API key
+    description: >-
+      Optional. The key for the AI features. You can also paste it in the app's Settings panel; a key saved there wins
+      over this one.
+  log_level:
+    name: Log level
+    description: How much JobScraper writes to the app's log.

@@ -2,6 +2,7 @@ using System.Net;
 using JobScraper;
 using JobScraper.Automation;
 using JobScraper.Data;
+using JobScraper.HomeAssistant;
 using JobScraper.Jobs;
 using JobScraper.Matching;
 using JobScraper.Scraping;
@@ -32,6 +33,7 @@ if (command is not null)
 {
     // Commands have their own arguments; only "--Section:Key=value" overrides go to configuration for them.
     var cb = Host.CreateApplicationBuilder(args.Where(a => a.StartsWith("--") && a.Contains(':') && a.Contains('=')).ToArray());
+    HomeAssistantApp.Configure(cb.Configuration);
     AddServices(cb.Services, cb.Configuration, cb.Environment);
     using var host = cb.Build();
     var rest = args.Skip(1).ToArray();
@@ -51,10 +53,12 @@ var builder = WebApplication.CreateBuilder(new WebApplicationOptions
     Args = args,
     ContentRootPath = WindowsServiceHelpers.IsWindowsService() ? AppContext.BaseDirectory : null,
 });
+HomeAssistantApp.Configure(builder.Configuration);
 var ui = builder.Configuration.GetSection(UiOptions.Section).Get<UiOptions>() ?? new UiOptions();
 if (!ui.Enabled)
 {
     var hb = Host.CreateApplicationBuilder(args);
+    HomeAssistantApp.Configure(hb.Configuration);
     AddServices(hb.Services, hb.Configuration, hb.Environment);
     AddBackgroundServices(hb.Services);
     await hb.Build().RunAsync();
@@ -95,9 +99,12 @@ static void AddServices(IServiceCollection services, IConfiguration config, IHos
     {
         // The database; on its first start, the CSV and the other files next to it are imported once.
         var o = sp.GetRequiredService<IOptions<ScraperOptions>>().Value;
+        var importLog = sp.GetRequiredService<ILoggerFactory>().CreateLogger("Import");
+        // In the Home Assistant app: data copied over from the PC version is put in place first.
+        HomeAssistantApp.ImportIfPresent(config, o, sp.GetRequiredService<IOptions<AiOptions>>().Value, p => ResolvePath(p, env), importLog);
         var db = new JobDb(ResolvePath(o.Database, env));
         var csv = Path.GetFullPath(ResolvePath(o.OutputCsv, env));
-        LegacyImport.RunIfNeeded(db, Path.GetDirectoryName(csv)!, csv, sp.GetRequiredService<ILoggerFactory>().CreateLogger("Import"));
+        LegacyImport.RunIfNeeded(db, Path.GetDirectoryName(csv)!, csv, importLog);
         return db;
     });
     services.AddSingleton<JobStore>();
@@ -112,6 +119,9 @@ static void AddServices(IServiceCollection services, IConfiguration config, IHos
     services.AddSingleton<JobEvents>();
     services.AddSingleton<AutomationStore>();
     services.AddHttpClient(JobNotifier.HttpClientName, http => http.Timeout = TimeSpan.FromSeconds(15));
+    services.AddHttpClient(HassApi.HttpClientName, http => http.Timeout = TimeSpan.FromSeconds(15));
+    services.AddSingleton<HassApi>();
+    services.AddSingleton<INotificationSender, HassNotificationSender>();
 }
 
 // The service's loops: the scraper, automatic title screening and webhook notifications (not used by the commands).
@@ -125,6 +135,7 @@ static void AddBackgroundServices(IServiceCollection services)
     services.AddSingleton<ScheduledExport>();
     services.AddHostedService(sp => sp.GetRequiredService<ScheduledExport>());
     services.AddHostedService<JobScraper.Diagnostics.MemoryTrimmer>();
+    services.AddHostedService<HassSensors>();
 }
 
 static string ResolvePath(string p, IHostEnvironment env) => Path.IsPathRooted(p) ? p : Path.Combine(env.ContentRootPath, p);
@@ -151,7 +162,7 @@ static class Commands
         {
             sites = File.Exists(target)
                 ? loader.LoadFile(target, presets)
-                : loader.LoadAll(Resolve(o.SitesDirectory, env), presets)
+                : loader.LoadConfigured(o, p => Resolve(p, env))
                     .Where(s => s.Name.Equals(target, StringComparison.OrdinalIgnoreCase)).ToList();
         }
         catch (Exception ex)
@@ -304,7 +315,7 @@ static class Commands
     public static int List(IServiceProvider sp, IHostEnvironment env)
     {
         var o = sp.GetRequiredService<IOptions<ScraperOptions>>().Value;
-        var sites = sp.GetRequiredService<TemplateLoader>().LoadAll(Resolve(o.SitesDirectory, env), Resolve(o.PresetsDirectory, env));
+        var sites = sp.GetRequiredService<TemplateLoader>().LoadConfigured(o, p => Resolve(p, env));
         foreach (var s in sites)
             Console.WriteLine($"{(s.Enabled ? " " : "-")} {s.Name,-30} {s.Type,-5} every {s.IntervalMinutes ?? o.DefaultIntervalMinutes} min  {Path.GetFileName(s.SourceFile)}");
         return 0;

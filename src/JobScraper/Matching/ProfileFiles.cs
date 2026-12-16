@@ -166,6 +166,7 @@ public sealed partial class ProfileFiles
     public string? ContextExample()
     {
         var path = Path.Combine(Path.GetDirectoryName(_context ?? _resume)!, "context.example.md");
+        if (!File.Exists(path)) path = Path.Combine(AppContext.BaseDirectory, "ai", "context.example.md"); // shipped with the app
         if (!File.Exists(path)) return null;
         var lines = ProfileDocument.DecodeText(File.ReadAllBytes(path)).Replace("\r\n", "\n").Split('\n');
         var firstSection = Array.FindIndex(lines, l => l.StartsWith("## ", StringComparison.Ordinal));

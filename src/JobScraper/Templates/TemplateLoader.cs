@@ -60,6 +60,49 @@ public sealed partial class TemplateLoader(ILogger<TemplateLoader> logger)
         return sites;
     }
 
+    /// <summary>
+    /// The configured sites: <see cref="ScraperOptions.SitesDirectory"/>, plus <see cref="ScraperOptions.ExtraSitesDirectory"/>
+    /// when set (e.g. the Home Assistant app's config folder). A site in the extra folder replaces a shipped site of the same
+    /// name, and a preset in <see cref="ScraperOptions.ExtraPresetsDirectory"/> replaces the shipped preset of the same name.
+    /// </summary>
+    public IReadOnlyList<SiteTemplate> LoadConfigured(ScraperOptions o, Func<string, string> resolve)
+    {
+        var presets = LoadPresets(resolve(o.PresetsDirectory));
+        if (!string.IsNullOrWhiteSpace(o.ExtraPresetsDirectory))
+            foreach (var (name, preset) in LoadPresets(resolve(o.ExtraPresetsDirectory))) presets[name] = preset;
+
+        var sites = LoadFrom(resolve(o.SitesDirectory), presets, warnMissing: true);
+        if (!string.IsNullOrWhiteSpace(o.ExtraSitesDirectory))
+        {
+            var extra = LoadFrom(resolve(o.ExtraSitesDirectory), presets, warnMissing: false);
+            var names = extra.Select(s => s.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            sites = [.. sites.Where(s => !names.Contains(s.Name)), .. extra];
+        }
+        return sites;
+    }
+
+    private List<SiteTemplate> LoadFrom(string dir, IReadOnlyDictionary<string, JsonObject> presets, bool warnMissing)
+    {
+        var sites = new List<SiteTemplate>();
+        if (!Directory.Exists(dir))
+        {
+            if (warnMissing) logger.LogWarning("Sites directory {Dir} does not exist", dir);
+            return sites;
+        }
+        foreach (var file in Directory.EnumerateFiles(dir, "*.json", SearchOption.AllDirectories).Order())
+        {
+            try
+            {
+                sites.AddRange(LoadFile(file, presets));
+            }
+            catch (Exception ex)
+            {
+                logger.LogError("Skipping site template {File}: {Error}", file, ex.Message);
+            }
+        }
+        return sites;
+    }
+
     /// <summary>Loads a single site file (throws on any error). Used by the <c>test</c> command.</summary>
     public IReadOnlyList<SiteTemplate> LoadFile(string file, string presetsDir) => LoadFile(file, LoadPresets(presetsDir));
 

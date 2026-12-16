@@ -1,4 +1,5 @@
-// JobScraper web UI. Talks to the local JSON API (see Web/WebUi.cs).
+// JobScraper web UI. Talks to the local JSON API (see Web/WebUi.cs). Every URL is relative (api/..., with no leading
+// slash), so the page also works under Home Assistant's ingress path prefix.
 // Everything that comes from career sites is escaped before it goes into the page, and only http(s) links are followed.
 
 const $ = (sel, root = document) => root.querySelector(sel);
@@ -128,7 +129,7 @@ function toast(message, isError = false) {
 
 async function loadStats(resetBaseline = false) {
   let s;
-  try { s = await api("/api/stats"); } catch { return; }
+  try { s = await api("api/stats"); } catch { return; }
   state.stats = s;
   const chip = (label, value, act, title) => act
     ? `<button type="button" class="stat" data-act="${act}" title="${esc(title)}"><b>${fmt(value)}</b> ${label}</button>`
@@ -166,7 +167,7 @@ $("#stats").addEventListener("click", (e) => {
 $("#new-jobs").addEventListener("click", () => { loadJobs(); loadSites(); });
 
 async function loadScraper() {
-  try { state.scraper = await api("/api/scraper"); } catch { return; }
+  try { state.scraper = await api("api/scraper"); } catch { return; }
   const s = state.scraper;
   const pill = $("#scraper-status");
   pill.hidden = false;
@@ -206,7 +207,7 @@ $("#scraper-status").addEventListener("click", () => { loadScraper().then(showSc
 
 async function loadSites() {
   let sites;
-  try { sites = await api("/api/sites"); } catch { return; }
+  try { sites = await api("api/sites"); } catch { return; }
   $("#companies").innerHTML = sites.map((s) => `<option value="${esc(s.site)}">`).join("");
 }
 
@@ -421,7 +422,7 @@ let jobsRequest = 0;
 async function loadJobs() {
   const request = ++jobsRequest;
   try {
-    const data = await api("/api/jobs?" + query());
+    const data = await api("api/jobs?" + query());
     if (request !== jobsRequest) return; // a newer request replaced this one
     state.total = data.total;
     state.items = data.items;
@@ -501,7 +502,7 @@ async function toggleStar(key) {
   const on = !shortListedNow(key);
   showStar(key, on);
   try {
-    await api("/api/shortlist", { keys: [key], on });
+    await api("api/shortlist", { keys: [key], on });
     toast(on ? "Added to your shortlist" : "Removed from your shortlist");
     loadStats();
   } catch (e) {
@@ -516,7 +517,7 @@ async function openDrawer(key) {
   state.selected = key;
   for (const tr of $$("#rows tr[data-key]")) tr.classList.toggle("selected", tr.dataset.key === key);
   try {
-    state.detail = await api("/api/job?key=" + encodeURIComponent(key));
+    state.detail = await api("api/job?key=" + encodeURIComponent(key));
   } catch (e) {
     toast("Could not load the job: " + e.message, true);
     return;
@@ -633,7 +634,7 @@ async function startAi(request) {
   openModal(`<h2 id="modal-title">Checking…</h2><p class="muted">Working out what would be sent. Nothing is sent yet.</p>`);
   let plan;
   try {
-    plan = await api("/api/ai/plan", request);
+    plan = await api("api/ai/plan", request);
   } catch (e) {
     const fix = /resume/i.test(e.message) ? `<button type="button" class="btn primary" data-act="open-profile">Upload your resume</button>` : "";
     openModal(`<h2 id="modal-title">Can't start</h2><p class="error">${esc(e.message)}</p>
@@ -694,7 +695,7 @@ async function runAi() {
   const scope = $("#modal input[name=scope]:checked")?.value;
   if (scope) state.pendingRun = { ...state.pendingRun, onlyNew: scope === "new" };
   try {
-    state.task = await api("/api/ai/run", state.pendingRun);
+    state.task = await api("api/ai/run", state.pendingRun);
   } catch (e) {
     openModal(`<h2 id="modal-title">Can't start</h2><p class="error">${esc(e.message)}</p>
       <div class="buttons"><button type="button" class="btn" data-act="close">Close</button></div>`);
@@ -748,7 +749,7 @@ let pollTimer;
 async function pollTask() {
   clearTimeout(pollTimer);
   try {
-    const t = await api("/api/ai/task");
+    const t = await api("api/ai/task");
     state.task = t.state === "idle" ? null : t;
   } catch { /* try again next tick */ }
   updateAiStatus();
@@ -783,7 +784,7 @@ $("#modal").addEventListener("click", async (e) => {
     automationCall(`api/automations/${id}/delete`, {}, "Automation deleted.");
   }
   if (act === "stop") {
-    try { await api("/api/ai/cancel", {}); toast("Stopping after the requests in flight…"); } catch (err) { toast(err.message, true); }
+    try { await api("api/ai/cancel", {}); toast("Stopping after the requests in flight…"); } catch (err) { toast(err.message, true); }
   }
 });
 
@@ -797,7 +798,7 @@ $("#ai-status").addEventListener("click", showTaskModal);
 
 async function loadAiInfo() {
   try {
-    const p = await api("/api/ai/profile");
+    const p = await api("api/ai/profile");
     $("#btn-profile").classList.toggle("attention", !p.ready);
     $("#btn-profile").title = p.ready ? `Your resume and context (${p.resume}${p.context ? ", " + p.context : ""}): upload, edit, version history`
       : `${p.error} Click to upload your resume.`;
@@ -820,7 +821,7 @@ const when = (iso) => new Date(iso).toLocaleString(undefined, { year: "numeric",
 const size = (n) => (n < 1024 ? `${fmt(n)} bytes` : n < 1048576 ? `${fmt(Math.round(n / 1024))} KB` : `${(n / 1048576).toFixed(1).replace(/\.0$/, "")} MB`);
 const extOf = (name) => (String(name ?? "").match(/\.([a-z0-9]+)$/i)?.[1] ?? "").toLowerCase();
 const typeName = (name) => ({ pdf: "PDF", docx: "Word document", md: "Markdown", txt: "Text file" })[extOf(name)] ?? "File";
-const fileUrl = (kind, id) => `/api/profile/${kind}/versions/${encodeURIComponent(id)}/file`;
+const fileUrl = (kind, id) => `api/profile/${kind}/versions/${encodeURIComponent(id)}/file`;
 
 function sourceText(v, versions) {
   if (v.source === "restore") {
@@ -875,7 +876,7 @@ function showProfileTab() {
 
 async function loadProfileFiles() {
   try {
-    state.profile = await api("/api/profile");
+    state.profile = await api("api/profile");
   } catch (e) {
     $("#resume-body").innerHTML = `<p class="error">${esc(e.message)}</p>`;
     return;
@@ -940,7 +941,7 @@ async function uploadResume(file) {
   renderResume();
   try {
     // The file itself is the body; the server keeps the name for the version history.
-    const res = await fetch("/api/profile/resume?name=" + encodeURIComponent(file.name), {
+    const res = await fetch("api/profile/resume?name=" + encodeURIComponent(file.name), {
       method: "POST",
       headers: { "X-JobScraper": "1", "Content-Type": "application/octet-stream" },
       body: file,
@@ -1091,7 +1092,7 @@ async function saveContext() {
   state.savingContext = true;
   updateCtxStatus();
   try {
-    const r = await api("/api/profile/context", { text: sent, baseSha: ctx.sha });
+    const r = await api("api/profile/context", { text: sent, baseSha: ctx.sha });
     const typedSince = $("#ctx-text").value !== sent;
     applyContext(r.state, !typedSince);
     if (typedSince) saveDraft();
@@ -1125,7 +1126,7 @@ $("#ctx-discard").addEventListener("click", () => {
 });
 $("#ctx-example").addEventListener("click", async () => {
   try {
-    const r = await api("/api/profile/context/example");
+    const r = await api("api/profile/context/example");
     if (!r.text) {
       toast("There's no example outline (context.example.md) next to your context file.", true);
       return;
@@ -1145,7 +1146,7 @@ $("#ctx-example").addEventListener("click", async () => {
 function versionText(kind, id) {
   const key = `${kind}/${id}`;
   if (!versionTexts.has(key)) {
-    versionTexts.set(key, api(`/api/profile/${kind}/versions/${encodeURIComponent(id)}/text`)
+    versionTexts.set(key, api(`api/profile/${kind}/versions/${encodeURIComponent(id)}/text`)
       .then((r) => r.text ?? "")
       .catch((e) => {
         versionTexts.delete(key);
@@ -1165,7 +1166,7 @@ async function restoreVersion(kind, id, confirmed = false) {
     return;
   }
   try {
-    const r = await api(`/api/profile/${kind}/restore`, { id });
+    const r = await api(`api/profile/${kind}/restore`, { id });
     if (!$("#modal").hidden) closeModal();
     if (kind === "context") {
       clearDraft();
@@ -1892,6 +1893,8 @@ function renderSettings() {
   if (!d) return;
   const k = d.apiKey;
   const none = k.source === "none";
+  // "Home Assistant (this instance)" is offered only in the Home Assistant app.
+  $('#wh-service option[value="hass"]').hidden = !d.hassNotify;
   $("#btn-settings").classList.toggle("attention", none);
   $("#btn-settings").title = none ? "Add your Anthropic API key to use the AI features" : "Anthropic API key and AI models";
   const prompt = $("#key-prompt");
