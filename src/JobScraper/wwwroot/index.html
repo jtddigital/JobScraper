@@ -183,27 +183,44 @@
           <h3>Screen new titles automatically</h3>
           <p class="muted">About a minute after new jobs are found, Claude Haiku rates their titles against your resume and
             context, as <i>Screen new titles</i> does. Only titles never screened: around $0.03 per 1,000 titles, with a
-            daily limit.</p>
+            daily limit. One switch for all automations.</p>
         </div>
         <label class="switch"><input type="checkbox" id="auto-screen" role="switch"><span class="slider" aria-hidden="true"></span><span class="sr">Screen new titles automatically</span></label>
       </div>
       <p id="auto-status" class="auto-status muted"></p>
     </section>
 
-    <section class="auto-card">
+    <section class="auto-card" id="auto-list-card">
+      <div class="switch-row">
+        <div>
+          <h3>Notifications</h3>
+          <p class="muted">Each automation sends the new jobs that meet its conditions to your phone through Home Assistant, ntfy,
+            Pushcut, Pushover, IFTTT or any webhook, with its name in every notification. A job can be sent by several automations.</p>
+        </div>
+        <button type="button" class="btn" id="auto-add">Add automation</button>
+      </div>
+      <ul id="auto-list" class="auto-list"></ul>
+    </section>
+
+    <section class="auto-card" id="auto-editor" hidden>
       <form id="wh-form" novalidate>
         <div class="switch-row">
-          <div>
-            <h3>Send notifications</h3>
-            <p class="muted">Tells your phone about new jobs through Home Assistant, ntfy, Pushcut, Pushover, IFTTT or any
-              webhook. Tapping a notification opens the posting.</p>
+          <div class="editor-head">
+            <button type="button" class="link back" data-act="auto-back">&lsaquo; All automations</button>
+            <h3 id="wh-head">New automation</h3>
           </div>
-          <label class="switch"><input type="checkbox" id="wh-enabled" role="switch"><span class="slider" aria-hidden="true"></span><span class="sr">Send notifications</span></label>
+          <label class="switch" title="On or off"><input type="checkbox" id="wh-enabled" role="switch"><span class="slider" aria-hidden="true"></span><span class="sr">Send notifications for this automation</span></label>
         </div>
+
+        <label class="field"><span>Name</span>
+          <input type="text" id="wh-name" maxlength="60" autocomplete="off" placeholder="e.g. IT jobs near Boston">
+          <span class="muted small">Shown in every notification it sends.</span>
+        </label>
 
         <label class="field"><span>Service</span>
           <select id="wh-service" class="service-select">
-            <option value="homeassistant">Home Assistant</option>
+            <option value="homeassistant">Home Assistant (webhook)</option>
+            <option value="hass" hidden>Home Assistant (this instance)</option>
             <option value="ntfy">ntfy</option>
             <option value="pushcut">Pushcut (iPhone)</option>
             <option value="pushover">Pushover</option>
@@ -213,6 +230,9 @@
         </label>
         <label class="field" id="wh-url-field"><span id="wh-url-label">Webhook URL</span>
           <input type="url" id="wh-url" autocomplete="off" spellcheck="false">
+        </label>
+        <label class="field" id="wh-action-field" hidden><span>Notify action</span>
+          <select id="wh-action" class="service-select"></select>
         </label>
         <div class="field-pair">
           <label class="field" id="wh-user-field"><span>User key</span>
@@ -239,52 +259,18 @@
         <fieldset class="field">
           <legend>Only when</legend>
           <p class="muted small crit-hint">Leave a box empty for no condition. Separate alternatives with commas:
-            <i>remote, boston</i> matches either; every word of one alternative must appear.</p>
-          <div class="crit">
-            <span class="crit-name">Title</span>
-            <label class="crit-field"><span>has any of</span><input type="text" id="wh-title" placeholder="e.g. IT, systems, validation" autocomplete="off"></label>
-            <label class="crit-field"><span>but none of</span><input type="text" id="wh-title-x" placeholder="e.g. intern, contract" autocomplete="off"></label>
-
-            <span class="crit-name">Company</span>
-            <label class="crit-field"><span>is any of</span><input type="text" id="wh-company" list="companies" placeholder="any company" autocomplete="off"></label>
-            <label class="crit-field"><span>but none of</span><input type="text" id="wh-company-x" list="companies" autocomplete="off"></label>
-
-            <span class="crit-name">Location</span>
-            <label class="crit-field"><span>has any of</span><input type="text" id="wh-location" placeholder="e.g. remote, Boston, MA" autocomplete="off"></label>
-            <label class="crit-field"><span>but none of</span><input type="text" id="wh-location-x" placeholder="e.g. India, Germany" autocomplete="off"></label>
-
-            <span class="crit-name">Posted</span>
-            <div class="crit-wide">
-              <select id="wh-posted" aria-label="Posted within">
-                <option value="">any time</option>
-                <option value="0">today</option>
-                <option value="3">within 3 days</option>
-                <option value="7">within 7 days</option>
-                <option value="14">within 14 days</option>
-                <option value="29">within 30 days</option>
-              </select>
-              <label class="inline-check"><input type="checkbox" id="wh-undated" checked> or no posting date given</label>
-            </div>
-
-            <span class="crit-name">Shortlist</span>
-            <div class="crit-wide">
-              <select id="wh-starred" aria-label="Shortlist">
-                <option value="">starred or not</option>
-                <option value="yes">only &#9733; starred</option>
-                <option value="no">only not starred</option>
-              </select>
-            </div>
-
-            <span class="crit-name">AI fit</span>
-            <div class="crit-wide">
-              <label class="inline-check">resume fit at least <input type="number" id="wh-rfit" min="0" max="100" step="5" placeholder="any"></label>
-              <label class="inline-check">context fit at least <input type="number" id="wh-cfit" min="0" max="100" step="5" placeholder="any"></label>
-            </div>
-
-            <span class="crit-name">Found</span>
-            <span class="crit-wide muted">always: jobs found after you turn notifications on or change what they cover</span>
-          </div>
+            <i>remote, boston</i> matches either; every word of one alternative must appear.
+            <span id="wh-view-row">Or start from a saved view: <select id="wh-view" aria-label="Saved view to load"></select>
+            <button type="button" class="link inline" data-act="wh-load-view">Load its conditions</button></span></p>
+          <div id="wh-criteria"></div>
           <div id="wh-preview" class="preview-box muted small" aria-live="polite"></div>
+        </fieldset>
+
+        <fieldset class="field">
+          <legend>Start</legend>
+          <label class="inline-check">Send jobs found from <input type="datetime-local" id="wh-since"></label>
+          <p class="muted small">Set automatically when you turn it on or change its conditions, so turning it on doesn't announce
+            every job already in the list. Pick an earlier time to also send jobs found before.</p>
         </fieldset>
 
         <fieldset class="field">
@@ -303,7 +289,7 @@
           <button type="submit" class="btn primary" id="wh-save" disabled>Save</button>
         </div>
       </form>
-      <h3 class="v-head">Recent notifications</h3>
+      <h3 class="v-head">Sent by this automation</h3>
       <div id="wh-recent"></div>
     </section>
   </aside>

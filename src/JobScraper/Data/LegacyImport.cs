@@ -207,8 +207,8 @@ public static class LegacyImport
         }
         if (s is null) return (0, null);
         JobDb.SetSetting(c, tx, AutomationStore.AutoScreenKey, s.AutoScreen ? "true" : "false");
-        var w = s.Webhook ?? new WebhookSettings();
-        var id = AutomationStore.Insert(c, tx, "Home Assistant", w, position: 1);
+        var a = AutomationStore.FromWebhook(s.Webhook ?? new WebhookSettings()) with { Name = "Home Assistant", Position = 1 };
+        var id = AutomationStore.Insert(c, tx, a);
         return (1, id);
     }
 
@@ -218,7 +218,7 @@ public static class LegacyImport
     {
         var sent = ReadLines<LegacyNotification>(path, WebJson).Where(r => r is { Ok: true, Key: not null }).ToList();
         if (sent.Count == 0) return 0;
-        automationId ??= AutomationStore.Insert(c, tx, "Home Assistant", new WebhookSettings(), position: 1);
+        automationId ??= AutomationStore.Insert(c, tx, new JobAutomation { Name = "Home Assistant", Position = 1 });
         var n = 0;
         foreach (var r in sent)
             n += JobDb.Exec(c, """

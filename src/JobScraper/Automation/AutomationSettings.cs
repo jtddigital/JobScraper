@@ -6,27 +6,23 @@ using Microsoft.Data.Sqlite;
 
 namespace JobScraper.Automation;
 
-/// <summary>What happens on its own when the scraper finds new jobs. Changed in the web UI; kept in the database.</summary>
-public sealed record AutomationSettings
+/// <summary>
+/// One named automation: which new jobs (<see cref="Criteria"/>, found from <see cref="SinceUtc"/> on) are sent where
+/// (<see cref="Service"/> and its address), one notification per job or one summary. Several automations may send the same job.
+/// </summary>
+public sealed record JobAutomation
 {
-    /// <summary>Screen the titles of new jobs with Claude shortly after they're found (only titles never screened).</summary>
-    public bool AutoScreen { get; init; }
-
-    public WebhookSettings Webhook { get; init; } = new();
-}
-
-/// <summary>Where notifications about new jobs go: Home Assistant, ntfy, Pushcut, Pushover, IFTTT or any webhook.</summary>
-public sealed record WebhookSettings
-{
+    public long Id { get; init; }
+    public string Name { get; init; } = "";
     public bool Enabled { get; init; }
 
-    /// <summary>homeassistant, ntfy, pushcut, pushover, ifttt or webhook; decides the request's format.</summary>
+    /// <summary>homeassistant, ntfy, pushcut, pushover, ifttt, webhook or hass (this Home Assistant, in the HA app).</summary>
     public string Service { get; init; } = "homeassistant";
 
     /// <summary>
     /// The address to POST to: a Home Assistant webhook (http://HOST:8123/api/webhook/ID), an ntfy topic
-    /// (https://ntfy.sh/TOPIC), a Pushcut notification's webhook, an IFTTT Webhooks trigger, or any URL. Not used for Pushover.
-    /// These addresses contain secrets.
+    /// (https://ntfy.sh/TOPIC), a Pushcut notification's webhook, an IFTTT Webhooks trigger, or any URL. Not used for
+    /// Pushover and hass. These addresses contain secrets.
     /// </summary>
     public string Url { get; init; } = "";
 
@@ -36,75 +32,28 @@ public sealed record WebhookSettings
     /// <summary>Pushover: your user key.</summary>
     public string UserKey { get; init; } = "";
 
-    /// <summary>Notify about every new job as soon as it's found, without waiting for its title to be screened.</summary>
-    public bool EveryNewJob { get; init; }
+    /// <summary>hass: the notify action to call, e.g. notify.mobile_app_pixel.</summary>
+    public string NotifyAction { get; init; } = "";
 
-    /// <summary>Otherwise, the TitleMatch values that notify.</summary>
-    public string[] Matches { get; init; } = ["High", "Medium"];
-
-    /// <summary>More conditions on the job's other columns; all of them must hold.</summary>
-    public NotifyFilter Filter { get; init; } = new();
+    /// <summary>Which jobs. No title match levels means every new job, as soon as it's found. Removed jobs are never sent.</summary>
+    public JobFilter Criteria { get; init; } = new() { Matches = ["High", "Medium"] };
 
     /// <summary>One call per batch of jobs, instead of one per job.</summary>
     public bool Summary { get; init; }
 
-    /// <summary>Only jobs first seen from this time on are sent. Set when notifications are turned on or their filter changes.</summary>
+    /// <summary>Only jobs first seen from this time on are sent. Set when the automation is turned on or its conditions change.</summary>
     public DateTime? SinceUtc { get; init; }
 
-    /// <summary>The jobs these settings notify about (still posted, with the title match chosen and every other condition).</summary>
-    public JobFilter ToJobFilter() => Filter.ToJobFilter() with { Matches = EveryNewJob ? [] : Matches, Posting = "open" };
-}
+    /// <summary>The saved view the conditions were last loaded from (a copy: editing the view doesn't change this).</summary>
+    public long? ViewId { get; init; }
 
-/// <summary>
-/// Conditions on a job's columns for notifications (the title match is in <see cref="WebhookSettings"/>). Text conditions
-/// take alternatives separated by commas: "remote, boston" matches either, and every word of one alternative must appear.
-/// An empty condition matches everything.
-/// </summary>
-public sealed record NotifyFilter
-{
-    public string Title { get; init; } = "";
-    public string TitleExclude { get; init; } = "";
-    public string Company { get; init; } = "";
-    public string CompanyExclude { get; init; } = "";
-    public string Location { get; init; } = "";
-    public string LocationExclude { get; init; } = "";
+    public int Position { get; init; }
 
-    /// <summary>Posted at most this many days before it was found; null for any age.</summary>
-    public int? PostedWithinDays { get; init; }
-
-    /// <summary>With <see cref="PostedWithinDays"/>: also jobs whose site gives no posting date.</summary>
-    public bool IncludeUndated { get; init; } = true;
-
-    /// <summary>"yes": only jobs on your shortlist; "no": only jobs not on it; "": either.</summary>
-    public string Starred { get; init; } = "";
-
-    /// <summary>Only jobs analyzed with at least this resume fit (they wait for the analysis); null for any.</summary>
-    public int? MinResumeFit { get; init; }
-
-    /// <summary>Only jobs analyzed with at least this context fit; null for any.</summary>
-    public int? MinContextFit { get; init; }
-
-    public NotifyFilter Normalized() => this with
-    {
-        Title = Clean(Title), TitleExclude = Clean(TitleExclude), Company = Clean(Company), CompanyExclude = Clean(CompanyExclude),
-        Location = Clean(Location), LocationExclude = Clean(LocationExclude),
-        PostedWithinDays = PostedWithinDays is { } d ? Math.Clamp(d, 0, 365) : null,
-        Starred = Starred is "yes" or "no" ? Starred : "",
-        MinResumeFit = MinResumeFit is { } r ? Math.Clamp(r, 0, 100) : null,
-        MinContextFit = MinContextFit is { } c ? Math.Clamp(c, 0, 100) : null,
-    };
-
-    public JobFilter ToJobFilter() => new()
-    {
-        Title = Title, TitleNot = TitleExclude, Company = Company, CompanyNot = CompanyExclude, Location = Location, LocationNot = LocationExclude,
-        PostedWithin = PostedWithinDays, IncludeUndated = IncludeUndated, Starred = Starred, MinResumeFit = MinResumeFit, MinContextFit = MinContextFit,
-    };
-
-    /// <summary>No conditions set.</summary>
     [JsonIgnore]
-    public bool IsEmpty => this == new NotifyFilter();
+    public bool EveryNewJob => Criteria.Normalized().Matches.Length is 0 or 5;
 
-    private static string Clean(string? s) => string.Join(", ", TextCriteria.Alternatives(s));
+    /// <summary>The jobs this automation sends: its conditions, still posted.</summary>
+    public JobFilter ToJobFilter() => Criteria.Normalized() with { Posting = "open", FoundWithin = null };
 }
 
 /// <summary>Raised by the scraper and the AI runs, so automation can react without polling.</summary>
@@ -124,36 +73,82 @@ public sealed class JobEvents
 /// <summary>A setting the UI sent can't be saved; the message says why.</summary>
 public sealed class SettingsException(string message) : Exception(message);
 
-/// <summary>Loads and saves <see cref="AutomationSettings"/> in the database (settings and automations tables).</summary>
+/// <summary>The automations and the automatic-screening switch, in the database (automations and settings tables).</summary>
 public sealed class AutomationStore
 {
     public static readonly string[] MatchValues = ["High", "Medium", "Low", "None"];
-    public static readonly string[] Services = ["homeassistant", "ntfy", "pushcut", "pushover", "ifttt", "webhook"];
+    public static readonly string[] Services = ["homeassistant", "ntfy", "pushcut", "pushover", "ifttt", "webhook", "hass"];
     public const string PushoverApi = "https://api.pushover.net/1/messages.json";
     public const string AutoScreenKey = "auto_screen";
 
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
-    /// <summary>Trims the fields and fills in what the service implies (e.g. Pushover's fixed address).</summary>
-    public static WebhookSettings Normalize(WebhookSettings w)
+    private readonly JobDb _db;
+    private readonly Lock _lock = new();
+    private List<JobAutomation> _all;
+    private bool _autoScreen;
+
+    public AutomationStore(JobDb db)
     {
-        var service = Services.Contains(w.Service ?? "") ? w.Service! : "homeassistant";
-        var url = service == "pushover" ? PushoverApi : (w.Url ?? "").Trim();
-        return w with
+        _db = db;
+        _all = Load();
+        _autoScreen = db.GetSetting(AutoScreenKey) == "true";
+    }
+
+    /// <summary>Screen the titles of new jobs automatically (one switch for everything).</summary>
+    public bool AutoScreen
+    {
+        get { lock (_lock) return _autoScreen; }
+    }
+
+    public IReadOnlyList<JobAutomation> All
+    {
+        get { lock (_lock) return _all; }
+    }
+
+    public JobAutomation? Get(long id) => All.FirstOrDefault(a => a.Id == id);
+
+    /// <summary>Raised after an automation is added, changed or deleted.</summary>
+    public event Action? Changed;
+
+    /// <summary>Raised when automatic screening is turned on or off.</summary>
+    public event Action<bool>? AutoScreenChanged;
+
+    public void SetAutoScreen(bool on)
+    {
+        _db.SetSetting(AutoScreenKey, on ? "true" : "false");
+        lock (_lock) _autoScreen = on;
+        AutoScreenChanged?.Invoke(on);
+    }
+
+    // ---------- validation ----------
+
+    /// <summary>Trims the fields and fills in what the service implies (e.g. Pushover's fixed address).</summary>
+    public static JobAutomation Normalize(JobAutomation a)
+    {
+        var service = Services.Contains(a.Service ?? "") ? a.Service! : "homeassistant";
+        var url = service switch { "pushover" => PushoverApi, "hass" => "", _ => (a.Url ?? "").Trim() };
+        var criteria = (a.Criteria ?? new JobFilter()).Normalized();
+        if (criteria.Matches.Length == JobFilter.MatchLevels.Length) criteria = criteria with { Matches = [] };
+        return a with
         {
-            Service = service, Url = url, Token = (w.Token ?? "").Trim(), UserKey = (w.UserKey ?? "").Trim(),
-            Matches = MatchValues.Where(m => (w.Matches ?? []).Contains(m, StringComparer.OrdinalIgnoreCase)).ToArray(),
-            Filter = (w.Filter ?? new NotifyFilter()).Normalized(),
+            Name = (a.Name ?? "").Trim(), Service = service, Url = url, Token = (a.Token ?? "").Trim(), UserKey = (a.UserKey ?? "").Trim(),
+            NotifyAction = (a.NotifyAction ?? "").Trim(), Criteria = criteria with { Posting = "", FoundWithin = null },
         };
     }
 
     /// <summary>What's missing or wrong for sending with these settings, or null.</summary>
-    public static string? Problem(WebhookSettings w)
+    public static string? Problem(JobAutomation a)
     {
-        if (w.Service == "pushover")
-            return w.UserKey.Length == 0 || w.Token.Length == 0 ? "Enter your Pushover user key and an application's API token." : null;
-        if (w.Url.Length == 0)
-            return w.Service switch
+        switch (a.Service)
+        {
+            case "pushover":
+                return a.UserKey.Length == 0 || a.Token.Length == 0 ? "Enter your Pushover user key and an application's API token." : null;
+            case "hass":
+                return a.NotifyAction.StartsWith("notify.", StringComparison.Ordinal) ? null : "Pick the notify action to use first.";
+        }
+        if (a.Url.Length == 0)
+            return a.Service switch
             {
                 "homeassistant" => "Paste the webhook URL from Home Assistant first.",
                 "ntfy" => "Enter the ntfy topic URL first, like https://ntfy.sh/your-topic.",
@@ -161,96 +156,187 @@ public sealed class AutomationStore
                 "ifttt" => "Paste your IFTTT webhook URL first.",
                 _ => "Enter the URL to send to first.",
             };
-        if (!(Uri.TryCreate(w.Url, UriKind.Absolute, out var uri) && uri.Scheme is "http" or "https"))
+        if (!(Uri.TryCreate(a.Url, UriKind.Absolute, out var uri) && uri.Scheme is "http" or "https"))
             return "The URL must start with http:// or https://.";
-        if (w.Service == "ntfy" && uri.AbsolutePath.Trim('/').Length == 0)
+        if (a.Service == "ntfy" && uri.AbsolutePath.Trim('/').Length == 0)
             return "Add the topic to the URL, like https://ntfy.sh/your-topic.";
         return null;
     }
 
-    private readonly JobDb _db;
-    private readonly Lock _lock = new();
-    private AutomationSettings _current;
-    private long _automationId;
+    // ---------- changes ----------
 
-    public AutomationStore(JobDb db)
+    /// <summary>
+    /// Adds (Id 0) or updates an automation. Throws <see cref="SettingsException"/> with a message for the UI. When an
+    /// automation is turned on or its conditions change, it starts with jobs found from now on (so turning it on doesn't
+    /// announce every job already in the list), unless a start time was chosen with the change.
+    /// </summary>
+    public JobAutomation Save(JobAutomation next)
     {
-        _db = db;
-        (_current, _automationId) = Load();
+        var a = Normalize(next);
+        if (a.Name.Length == 0) throw new SettingsException("Give the automation a name; it's shown in every notification.");
+        if (a.Name.Length > 60) throw new SettingsException("Keep the name under 60 characters.");
+        var destinationGiven = a.Service is "pushover" or "hass" ? a.Enabled : a.Url.Length > 0;
+        if ((a.Enabled || destinationGiven) && Problem(a) is { } problem && (a.Enabled || !problem.EndsWith("first.")))
+            throw new SettingsException(problem);
+        if (All.Any(x => x.Id != a.Id && x.Name.Equals(a.Name, StringComparison.OrdinalIgnoreCase)))
+            throw new SettingsException($"There's already an automation named \"{a.Name}\".");
+
+        JobAutomation saved;
+        lock (_lock)
+        {
+            var old = a.Id == 0 ? null : _all.FirstOrDefault(x => x.Id == a.Id) ?? throw new SettingsException("That automation no longer exists.");
+            var criteriaChanged = old is null || old.Criteria.Normalized() != a.Criteria.Normalized();
+            var startChosen = a.SinceUtc is not null && a.SinceUtc != old?.SinceUtc;
+            var since = startChosen ? a.SinceUtc
+                : a.Enabled && (old is null || !old.Enabled || criteriaChanged || old.SinceUtc is null) ? DateTime.UtcNow
+                : old?.SinceUtc;
+            saved = a with { SinceUtc = since };
+
+            using var c = _db.Open();
+            using var tx = c.BeginTransaction();
+            if (old is null)
+            {
+                var position = (int)JobDb.Count(c, "SELECT ifnull(max(position), 0) + 1 FROM automations", tx);
+                saved = saved with { Id = Insert(c, tx, saved with { Position = position }), Position = position };
+            }
+            else
+            {
+                saved = saved with { Position = old.Position };
+                JobDb.Exec(c, "UPDATE automations SET name = $n, enabled = $e, settings = $s, since_utc = $since, updated_utc = $now WHERE id = $id", tx,
+                    ("$n", saved.Name), ("$e", saved.Enabled ? 1 : 0), ("$s", SettingsJson(saved)), ("$since", Stamp(saved.SinceUtc)),
+                    ("$now", JobDb.Stamp(DateTime.UtcNow)), ("$id", saved.Id));
+            }
+            tx.Commit();
+            _all = Load();
+        }
+        Changed?.Invoke();
+        return saved;
     }
 
-    /// <summary>The automation the settings' webhook is (the first one).</summary>
-    public long AutomationId
+    /// <summary>A copy, turned off, named "… (copy)".</summary>
+    public JobAutomation Duplicate(long id)
     {
-        get { lock (_lock) return _automationId; }
+        var a = Get(id) ?? throw new SettingsException("That automation no longer exists.");
+        var name = $"{a.Name} (copy)";
+        for (var n = 2; All.Any(x => x.Name.Equals(name, StringComparison.OrdinalIgnoreCase)); n++) name = $"{a.Name} (copy {n})";
+        if (name.Length > 60) name = name[^60..];
+        return Save(a with { Id = 0, Name = name, Enabled = false, SinceUtc = null });
     }
 
-    public AutomationSettings Current
+    public bool Delete(long id)
     {
-        get { lock (_lock) return _current; }
+        int deleted;
+        lock (_lock)
+        {
+            using var c = _db.Open();
+            deleted = JobDb.Exec(c, "DELETE FROM automations WHERE id = $id", null, ("$id", id)); // its sent history goes with it
+            _all = Load();
+        }
+        if (deleted > 0) Changed?.Invoke();
+        return deleted > 0;
     }
 
-    /// <summary>Raised after settings are saved.</summary>
-    public event Action<AutomationSettings>? Changed;
+    public JobAutomation SetEnabled(long id, bool on)
+    {
+        var a = Get(id) ?? throw new SettingsException("That automation no longer exists.");
+        return Save(a with { Enabled = on, SinceUtc = on && !a.Enabled ? null : a.SinceUtc });
+    }
 
-    private (AutomationSettings, long) Load()
+    // ---------- storage ----------
+
+    private List<JobAutomation> Load()
     {
         using var c = _db.Open();
-        var autoScreen = JobDb.Scalar(c, "SELECT value FROM settings WHERE key = $k", null, ("$k", AutoScreenKey)) as string == "true";
-        using var cmd = JobDb.Command(c, "SELECT id, settings, enabled, since_utc FROM automations ORDER BY position, id LIMIT 1");
+        using var cmd = JobDb.Command(c, "SELECT id, name, enabled, settings, since_utc, position FROM automations ORDER BY position, id");
         using var r = cmd.ExecuteReader();
-        if (!r.Read()) return (new AutomationSettings { AutoScreen = autoScreen }, 0);
-        var w = JsonSerializer.Deserialize<WebhookSettings>(r.GetString(1), Json) ?? new WebhookSettings();
-        w = w with { Enabled = r.GetInt64(2) == 1, SinceUtc = JobDb.ParseStamp(JobDb.Str(r, 3)) };
-        return (new AutomationSettings { AutoScreen = autoScreen, Webhook = w }, r.GetInt64(0));
+        var list = new List<JobAutomation>();
+        while (r.Read())
+        {
+            var a = Parse(r.GetString(3));
+            list.Add(a with
+            {
+                Id = r.GetInt64(0), Name = r.GetString(1), Enabled = r.GetInt64(2) == 1, SinceUtc = JobDb.ParseStamp(JobDb.Str(r, 4)),
+                Position = r.GetInt32(5),
+            });
+        }
+        return list;
     }
 
+    /// <summary>Reads an automation's settings; settings saved by the first database version (one webhook) are converted.</summary>
+    private static JobAutomation Parse(string json)
+    {
+        using var doc = JsonDocument.Parse(json);
+        if (doc.RootElement.TryGetProperty("criteria", out _)) return JsonSerializer.Deserialize<JobAutomation>(json, Json) ?? new JobAutomation();
+        var w = JsonSerializer.Deserialize<WebhookSettings>(json, Json) ?? new WebhookSettings();
+        return FromWebhook(w);
+    }
+
+    /// <summary>The single webhook of earlier versions as an automation.</summary>
+    public static JobAutomation FromWebhook(WebhookSettings w) => new()
+    {
+        Enabled = w.Enabled, Service = w.Service, Url = w.Url, Token = w.Token, UserKey = w.UserKey, Summary = w.Summary, SinceUtc = w.SinceUtc,
+        Criteria = (w.Filter ?? new NotifyFilter()).ToJobFilter() with { Matches = w.EveryNewJob ? [] : w.Matches ?? [] },
+    };
+
+    private static string SettingsJson(JobAutomation a) =>
+        JsonSerializer.Serialize(a with { Id = 0, Name = "", Enabled = false, SinceUtc = null, Position = 0 }, Json);
+
+    private static string? Stamp(DateTime? t) => t is { } v ? JobDb.Stamp(v) : null;
+
     /// <summary>Adds an automation and returns its id.</summary>
-    public static long Insert(SqliteConnection c, SqliteTransaction? tx, string name, WebhookSettings w, int position)
+    public static long Insert(SqliteConnection c, SqliteTransaction? tx, JobAutomation a)
     {
         var now = JobDb.Stamp(DateTime.UtcNow);
         JobDb.Exec(c, """
             INSERT INTO automations(name, enabled, settings, since_utc, position, created_utc, updated_utc) VALUES($n, $e, $s, $since, $p, $now, $now)
-            """, tx, ("$n", name), ("$e", w.Enabled ? 1 : 0), ("$s", JsonSerializer.Serialize(w with { SinceUtc = null }, Json)),
-            ("$since", w.SinceUtc is { } since ? JobDb.Stamp(since) : null), ("$p", position), ("$now", now));
+            """, tx, ("$n", a.Name), ("$e", a.Enabled ? 1 : 0), ("$s", SettingsJson(a)), ("$since", Stamp(a.SinceUtc)), ("$p", a.Position), ("$now", now));
         return JobDb.Count(c, "SELECT last_insert_rowid()", tx);
     }
+}
 
-    /// <summary>Validates and saves. Throws <see cref="SettingsException"/> with a message for the UI.</summary>
-    public AutomationSettings Save(AutomationSettings next)
+// ---------- the settings.json of earlier versions (read by the one-time import) ----------
+
+/// <summary>output/settings.json before the database: automatic screening and one webhook.</summary>
+public sealed record AutomationSettings
+{
+    public bool AutoScreen { get; init; }
+    public WebhookSettings Webhook { get; init; } = new();
+}
+
+/// <summary>The single notification destination and its conditions, before automations had names.</summary>
+public sealed record WebhookSettings
+{
+    public bool Enabled { get; init; }
+    public string Service { get; init; } = "homeassistant";
+    public string Url { get; init; } = "";
+    public string Token { get; init; } = "";
+    public string UserKey { get; init; } = "";
+    public bool EveryNewJob { get; init; }
+    public string[] Matches { get; init; } = ["High", "Medium"];
+    public NotifyFilter Filter { get; init; } = new();
+    public bool Summary { get; init; }
+    public DateTime? SinceUtc { get; init; }
+}
+
+/// <summary>The webhook's conditions on a job's columns, before the shared <see cref="JobFilter"/>.</summary>
+public sealed record NotifyFilter
+{
+    public string Title { get; init; } = "";
+    public string TitleExclude { get; init; } = "";
+    public string Company { get; init; } = "";
+    public string CompanyExclude { get; init; } = "";
+    public string Location { get; init; } = "";
+    public string LocationExclude { get; init; } = "";
+    public int? PostedWithinDays { get; init; }
+    public bool IncludeUndated { get; init; } = true;
+    public string Starred { get; init; } = "";
+    public int? MinResumeFit { get; init; }
+    public int? MinContextFit { get; init; }
+
+    public JobFilter ToJobFilter() => new()
     {
-        var w = Normalize(next.Webhook ?? new WebhookSettings());
-        var url = w.Url;
-        var matches = w.Matches;
-        if ((w.Enabled || url.Length > 0 && w.Service != "pushover") && Problem(w) is { } problem && (w.Enabled || !problem.EndsWith("first.")))
-            throw new SettingsException(problem);
-        if (w.Enabled && !w.EveryNewJob && matches.Length == 0)
-            throw new SettingsException("Pick at least one title match to notify about, or choose every new job.");
-
-        AutomationSettings saved;
-        lock (_lock)
-        {
-            var old = _current.Webhook;
-            var filter = w.Filter;
-            var filterChanged = w.EveryNewJob != old.EveryNewJob || !matches.SequenceEqual(MatchValues.Where(old.Matches.Contains))
-                                || filter != old.Filter;
-            // Only jobs found after notifications are turned on (or their filter changes) are sent, so turning them on
-            // doesn't announce every job already in the list.
-            var since = w.Enabled && (!old.Enabled || filterChanged || old.SinceUtc is null) ? DateTime.UtcNow : old.SinceUtc;
-            saved = next with { Webhook = w with { Url = url, Matches = matches, Filter = filter, SinceUtc = since } };
-
-            using var c = _db.Open();
-            using var tx = c.BeginTransaction();
-            JobDb.SetSetting(c, tx, AutoScreenKey, saved.AutoScreen ? "true" : "false");
-            if (_automationId == 0) _automationId = Insert(c, tx, "Home Assistant", saved.Webhook, position: 1);
-            else
-                JobDb.Exec(c, "UPDATE automations SET enabled = $e, settings = $s, since_utc = $since, updated_utc = $now WHERE id = $id", tx,
-                    ("$e", saved.Webhook.Enabled ? 1 : 0), ("$s", JsonSerializer.Serialize(saved.Webhook with { SinceUtc = null }, Json)),
-                    ("$since", since is { } t ? JobDb.Stamp(t) : null), ("$now", JobDb.Stamp(DateTime.UtcNow)), ("$id", _automationId));
-            tx.Commit();
-            _current = saved;
-        }
-        Changed?.Invoke(saved);
-        return saved;
-    }
+        Title = Title ?? "", TitleNot = TitleExclude ?? "", Company = Company ?? "", CompanyNot = CompanyExclude ?? "", Location = Location ?? "",
+        LocationNot = LocationExclude ?? "", PostedWithin = PostedWithinDays, IncludeUndated = IncludeUndated, Starred = Starred ?? "",
+        MinResumeFit = MinResumeFit, MinContextFit = MinContextFit,
+    };
 }
