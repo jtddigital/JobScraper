@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.0.8
+
+- New job platform: Teamtailor (`<company>.teamtailor.com`, `<company>.na.teamtailor.com`, or a company's own domain
+  running on Teamtailor). It reads the site's RSS feed, which lists every job with its location, department and
+  posting date. The Companies screen's finder recognizes Teamtailor URLs and pages.
+- Added RoslinCT US (Teamtailor).
+- Site templates can read XML feeds (`"type": "xml"`), with the same paths as JSON.
+
 ## 1.0.7
 
 - New **Companies** screen: every company checked, with a summary (jobs, new jobs, High matches, problems, platforms),

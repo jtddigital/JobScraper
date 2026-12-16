@@ -1,0 +1,9 @@
+// Careers: roslinct.com  (teamtailor, 16 openings when added 2026-12-16)
+{
+  "name": "RoslinCT US",
+  "company": "RoslinCT",
+  "preset": "teamtailor",
+  "vars": {
+    "host": "roslinctus.na.teamtailor.com"
+  }
+}

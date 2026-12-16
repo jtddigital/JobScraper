@@ -20,6 +20,7 @@ public static class PageParsers
     {
         "json" => new JsonPageParser(),
         "html" => new HtmlPageParser(),
+        "xml" => new XmlPageParser(),
         _ => throw new NotSupportedException($"Template type '{t.Type}' is not supported."),
     };
 
@@ -78,9 +79,11 @@ public static class FieldReader
 /// <summary>For JSON APIs. <c>items</c> and field paths use <see cref="JsonPath"/>.</summary>
 public sealed class JsonPageParser : IPageParser
 {
-    public ParsedPage Parse(string content, Uri pageUri, SiteTemplate t)
+    public ParsedPage Parse(string content, Uri pageUri, SiteTemplate t) => ParseJson(PageParsers.Unwrap(content, t), pageUri, t);
+
+    public static ParsedPage ParseJson(string json, Uri pageUri, SiteTemplate t)
     {
-        using var doc = JsonDocument.Parse(PageParsers.Unwrap(content, t));
+        using var doc = JsonDocument.Parse(json);
         var root = doc.RootElement;
 
         var items = new List<Dictionary<string, string?>>();
@@ -108,6 +111,48 @@ public sealed class JsonPageParser : IPageParser
             else if (e.ValueKind == JsonValueKind.Object)
                 yield return e;
         }
+    }
+}
+
+/// <summary>
+/// For XML feeds (RSS, Atom, XML job feeds). The XML is read as JSON (see <see cref="XmlJson"/>), so <c>items</c> and
+/// field paths are the same <see cref="JsonPath"/> paths as for JSON: <c>rss.channel.item</c>, <c>link</c>, an attribute
+/// as <c>@name</c>. Namespace prefixes are dropped (<c>tt:city</c> is <c>city</c>).
+/// </summary>
+public sealed class XmlPageParser : IPageParser
+{
+    public ParsedPage Parse(string content, Uri pageUri, SiteTemplate t) =>
+        JsonPageParser.ParseJson(XmlJson.Convert(PageParsers.Unwrap(content, t)), pageUri, t);
+}
+
+/// <summary>
+/// XML as JSON: <c>{ "root": { ... } }</c>. An element with only text is a string; otherwise an object of its attributes
+/// (<c>@name</c>), its child elements by local name (an array when a name repeats) and any text of its own (<c>#text</c>).
+/// </summary>
+public static class XmlJson
+{
+    public static string Convert(string xml)
+    {
+        var settings = new System.Xml.XmlReaderSettings { DtdProcessing = System.Xml.DtdProcessing.Ignore, XmlResolver = null };
+        using var reader = System.Xml.XmlReader.Create(new StringReader(xml.TrimStart('\uFEFF', ' ', '\r', '\n', '\t')), settings);
+        var root = System.Xml.Linq.XElement.Load(reader);
+        return new System.Text.Json.Nodes.JsonObject { [root.Name.LocalName] = Node(root) }.ToJsonString();
+    }
+
+    private static System.Text.Json.Nodes.JsonNode Node(System.Xml.Linq.XElement e)
+    {
+        var attrs = e.Attributes().Where(a => !a.IsNamespaceDeclaration).ToList();
+        if (!e.HasElements && attrs.Count == 0) return System.Text.Json.Nodes.JsonValue.Create(e.Value)!;
+        var o = new System.Text.Json.Nodes.JsonObject();
+        foreach (var a in attrs) o["@" + a.Name.LocalName] = a.Value;
+        foreach (var g in e.Elements().GroupBy(c => c.Name.LocalName))
+        {
+            var nodes = g.Select(Node).ToList();
+            o[g.Key] = nodes.Count == 1 ? nodes[0] : new System.Text.Json.Nodes.JsonArray([.. nodes]);
+        }
+        var text = string.Concat(e.Nodes().OfType<System.Xml.Linq.XText>().Select(t => t.Value)).Trim();
+        if (text.Length > 0) o["#text"] = text;
+        return o;
     }
 }
 

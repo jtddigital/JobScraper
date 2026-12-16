@@ -25,8 +25,8 @@ public sealed class CompanyAi(AiSettings settings, AnthropicCredentials credenti
         <tenant>.wd<N>.myworkdayjobs.com/<site>, jobs.smartrecruiters.com/<company>, apply.workable.com/<account>,
         <company>.bamboohr.com/careers, jobs.jobvite.com/<company>, ats.rippling.com/<board>,
         recruiting.paylocity.com/recruiting/jobs/All/<guid>, recruiting.ultipro.com/<tenant>/JobBoard/<guid>,
-        <host>.oraclecloud.com/hcmUI/CandidateExperience/en/sites/<site>.
-        When the jobs are on the company's own domain (for example SAP SuccessFactors, Phenom, Eightfold or Radancy career
+        <host>.oraclecloud.com/hcmUI/CandidateExperience/en/sites/<site>, <company>.teamtailor.com/jobs (or <company>.na.teamtailor.com).
+        When the jobs are on the company's own domain (for example SAP SuccessFactors, Phenom, Eightfold, Radancy or Teamtailor career
         sites), give the URL of that page. Make sure it's this company's board, not a similarly named company or a recruiter's.
         List the most likely board first. If you can't find one, return no boards and say why in notes.
         """;
