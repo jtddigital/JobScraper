@@ -275,9 +275,6 @@ public sealed class AiRunner(IServiceProvider services, IOptions<AiOptions> aiOp
         return counts;
     }
 
-    /// <summary>A ShortList value counts when it holds anything other than blank, n, no, 0, false or -.</summary>
-    public static bool IsShortListed(string value) => JobFields.IsShortListed(value);
-
     private static AiEstimate Estimate(AiSession s, string model, string effort, int items, int requests, int inputPerRequest,
         int outputPerRequest, double thinkingFactor)
     {

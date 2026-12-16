@@ -9,7 +9,7 @@ namespace JobScraper.Templates;
 /// </summary>
 public sealed class SiteTemplate
 {
-    /// <summary>Unique site name; written to the CSV and used as part of the dedupe key.</summary>
+    /// <summary>Unique site name; recorded with each job and used as part of the dedupe key.</summary>
     public string Name { get; set; } = "";
 
     /// <summary>Company name written to the CSV when no <c>company</c> field mapping is given.</summary>

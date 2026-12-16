@@ -2,7 +2,7 @@ namespace JobScraper.Jobs;
 
 public sealed record JobPosting
 {
-    /// <summary>Field names a template may map; these are also the CSV columns after FirstSeenUtc and Site.</summary>
+    /// <summary>Field names a template may map; these are also columns of the jobs table.</summary>
     public static readonly string[] FieldNames = ["id", "title", "company", "location", "department", "url", "posted"];
 
     public required string Site { get; init; }

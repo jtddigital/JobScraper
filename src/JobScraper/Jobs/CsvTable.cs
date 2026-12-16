@@ -3,9 +3,9 @@ using System.Text;
 namespace JobScraper.Jobs;
 
 /// <summary>
-/// The jobs CSV as a table addressed by column name, so a person can reorder columns or add their own (e.g. in Excel)
-/// without breaking the scraper. Reads UTF-8 with or without a BOM, and falls back to Windows-1252 for a file Excel saved
-/// as plain "CSV (Comma delimited)". Always writes UTF-8 with a BOM, atomically (temp file + rename).
+/// CSV for the one-time import of the old jobs.csv (a table addressed by column name, so hand-reordered or added columns
+/// work) and for the export's cells (<see cref="FormatRow"/>, <see cref="Escape"/>). Reads UTF-8 with or without a BOM, and
+/// falls back to Windows-1252 for a file Excel saved as plain "CSV (Comma delimited)".
 /// </summary>
 public sealed class CsvTable
 {
@@ -27,13 +27,6 @@ public sealed class CsvTable
         return i >= 0 && i < row.Length ? row[i] : "";
     }
 
-    public void Set(string[] row, string column, string? value)
-    {
-        var i = IndexOf(column);
-        if (i < 0) throw new ArgumentException($"No column '{column}'.", nameof(column));
-        row[i] = value ?? "";
-    }
-
     /// <summary>Adds any of <paramref name="columns"/> the table lacks, at the end. Returns true if the table changed.</summary>
     public bool EnsureColumns(IEnumerable<string> columns)
     {
@@ -50,15 +43,6 @@ public sealed class CsvTable
         return true;
     }
 
-    /// <summary>A new row (all cells empty) with the given values, laid out in this table's column order.</summary>
-    public string[] NewRow(IReadOnlyDictionary<string, string?> values)
-    {
-        var row = new string[Columns.Count];
-        for (var i = 0; i < row.Length; i++)
-            row[i] = values.TryGetValue(Columns[i].Trim(), out var v) ? v ?? "" : "";
-        return row;
-    }
-
     /// <summary>Reads the whole file. Opens it so that reading works even while Excel (or another writer) has it open.</summary>
     public static CsvTable Read(string path)
     {
@@ -70,14 +54,6 @@ public sealed class CsvTable
 
     private static FileStream OpenShared(string path) =>
         new(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
-
-    /// <summary>Only the header row (cheap; used before each append so rows follow the file's current column order).</summary>
-    public static List<string> ReadHeader(string path)
-    {
-        using var reader = new StreamReader(OpenShared(path), Encoding.UTF8, detectEncodingFromByteOrderMarks: true);
-        var line = reader.ReadLine() ?? "";
-        return ParseRows(line).FirstOrDefault()?.ToList() ?? [];
-    }
 
     public static CsvTable Parse(string text)
     {
@@ -93,30 +69,6 @@ public sealed class CsvTable
             table.Rows.Add(row);
         }
         return table;
-    }
-
-    public string Serialize()
-    {
-        var sb = new StringBuilder();
-        sb.AppendLine(FormatRow(Columns));
-        foreach (var row in Rows) sb.AppendLine(FormatRow(row));
-        return sb.ToString();
-    }
-
-    /// <summary>Writes the whole table: to a temp file first, then renamed over the target (retried while e.g. Excel holds it).</summary>
-    public void WriteAtomically(string path)
-    {
-        var temp = path + ".writing";
-        File.WriteAllText(temp, Serialize(), new UTF8Encoding(true));
-        try
-        {
-            Retry(() => File.Move(temp, path, overwrite: true));
-        }
-        catch
-        {
-            File.Delete(temp);
-            throw;
-        }
     }
 
     public static string FormatRow(IEnumerable<string?> cells) => string.Join(',', cells.Select(Escape));
@@ -139,23 +91,6 @@ public sealed class CsvTable
     private static bool LooksLikeFormula(string v) =>
         v.Length > 0 && (v[0] is '=' or '@' or '\t'
                          || (v[0] is '+' or '-' && v.Length > 1 && !double.TryParse(v, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out _)));
-
-    /// <summary>Retries briefly on IOException (file open in Excel or being written by the other process).</summary>
-    public static void Retry(Action action, int attempts = 5)
-    {
-        for (var attempt = 1; ; attempt++)
-        {
-            try
-            {
-                action();
-                return;
-            }
-            catch (IOException) when (attempt < attempts)
-            {
-                Thread.Sleep(1000 * attempt);
-            }
-        }
-    }
 
     private static string Decode(byte[] bytes)
     {
@@ -196,29 +131,5 @@ public sealed class CsvTable
             else field.Append(ch);
         }
         if (field.Length > 0 || fields.Count > 0) { fields.Add(field.ToString().TrimEnd('\r')); yield return fields.ToArray(); }
-    }
-}
-
-/// <summary>
-/// Cross-process write lock for the jobs CSV: a "jobs.csv.lock" file held open exclusively. The scraper service takes it to
-/// append rows and the AI commands take it to merge their results, so neither overwrites the other's changes.
-/// (Excel is not part of this; it locks the CSV itself, which makes writes retry and then fail with a clear message.)
-/// </summary>
-public static class CsvLock
-{
-    public static IDisposable Acquire(string csvPath, TimeSpan? timeout = null)
-    {
-        var deadline = DateTime.UtcNow + (timeout ?? TimeSpan.FromSeconds(60));
-        while (true)
-        {
-            try
-            {
-                return new FileStream(csvPath + ".lock", FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
-            }
-            catch (IOException) when (DateTime.UtcNow < deadline)
-            {
-                Thread.Sleep(200);
-            }
-        }
     }
 }
