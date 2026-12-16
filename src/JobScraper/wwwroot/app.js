@@ -173,6 +173,7 @@ $("#stats").addEventListener("click", (e) => {
   if (act === "analyzed") Object.assign(state, { sorts: [{ col: "fit", dir: "desc" }] }), (state.f.analyzed = true);
   if (act === "removed") Object.assign(state, { sorts: [{ col: "found", dir: "desc" }] }), (state.f.posting = "removed");
   if (act === "applied") Object.assign(state, { sorts: [{ col: "found", dir: "desc" }] }), (state.f.status = "applied");
+  state.viewId = null;
   reload();
 });
 
@@ -264,9 +265,8 @@ function syncFilters() {
   renderViewPicker();
 }
 
-// A change made in the table: it's no longer exactly the saved view that was picked.
-function reload(keepView = false) {
-  if (!keepView) state.viewId = null;
+// A change made in the table. The picked saved view stays picked (shown as changed), so Save view can update it.
+function reload() {
   state.page = 1;
   saveFilters();
   syncFilters();
@@ -348,8 +348,8 @@ document.addEventListener("click", (e) => {
   if (!multi.contains(e.target)) multi.querySelector(".multi-menu").hidden = true;
 });
 
-$("#page-size").addEventListener("change", (e) => { state.pageSize = Number(e.target.value); reload(true); });
-const resetFilters = () => { Object.assign(state, DEFAULTS, { pageSize: state.pageSize, f: { ...DEFAULT_FILTER } }); reload(); };
+$("#page-size").addEventListener("change", (e) => { state.pageSize = Number(e.target.value); reload(); });
+const resetFilters = () => { Object.assign(state, DEFAULTS, { pageSize: state.pageSize, f: { ...DEFAULT_FILTER }, viewId: null }); reload(); };
 $("#f-reset").addEventListener("click", resetFilters);
 $("#empty-reset").addEventListener("click", resetFilters);
 $("#prev").addEventListener("click", () => { if (state.page > 1) { state.page--; loadJobs(); } });
@@ -364,18 +364,50 @@ async function loadViews() {
   renderViewPicker();
 }
 
+// Filters and sorting in one comparable string: empty values, key order and the order of title matches don't count.
+function viewKey(f, sorts) {
+  const c = {};
+  for (const k of Object.keys(DEFAULT_FILTER)) {
+    let v = f?.[k];
+    if (Array.isArray(v)) v = [...v].sort();
+    else if (typeof v === "string") v = v.trim() || null;
+    c[k] = v ?? null;
+  }
+  return JSON.stringify(c) + "|" + sortParam(sorts);
+}
+const viewChanged = (v) => viewKey(state.f, state.sorts) !== viewKey({ ...DEFAULT_FILTER, ...v.filter }, parseSorts(v.sort, v.dir));
+
 function renderViewPicker() {
   const sel = $("#f-view");
   if (!sel) return;
+  const current = state.views.find((v) => v.id === state.viewId);
+  const changed = current ? viewChanged(current) : false;
   sel.innerHTML = `<option value="">${state.views.length ? "Saved views…" : "No saved views"}</option>` +
-    state.views.map((v) => `<option value="${v.id}">${esc(v.name)}</option>`).join("");
-  sel.value = state.viewId ? String(state.viewId) : "";
-  $("#view-delete").hidden = !state.viewId;
+    state.views.map((v) => `<option value="${v.id}">${esc(v.name)}${v.id === current?.id && changed ? " (changed)" : ""}</option>`).join("");
+  sel.value = current ? String(current.id) : "";
+  sel.title = changed ? "The table's filters or sorting differ from this saved view. Save view keeps them in it." : "";
+  $("#view-update").hidden = !changed;
+  $("#view-delete").hidden = !current;
 }
 
 function applyView(v) {
   Object.assign(state, { f: { ...DEFAULT_FILTER, ...v.filter }, sorts: parseSorts(v.sort, v.dir), viewId: v.id });
-  reload(true);
+  reload();
+}
+
+// Save view: the table's filters and sorting into the picked view, under its name.
+async function updateView() {
+  const current = state.views.find((v) => v.id === state.viewId);
+  if (!current) return;
+  try {
+    const v = await api("api/views", { id: current.id, name: current.name, filter: state.f, sort: sortParam() });
+    await loadViews();
+    const follows = (auto.data?.automations ?? []).filter((x) => x.automation.followView && x.automation.viewId === v.id).length;
+    toast(`Saved the view “${v.name}”.` + (follows ? ` ${follows === 1 ? "The automation that follows it uses" : `The ${follows} automations that follow it use`} the new filters from now on.` : ""));
+    if (follows) loadAutomation();
+  } catch (e) {
+    toast(e.message, true);
+  }
 }
 
 $("#f-view").addEventListener("change", (e) => {
@@ -386,18 +418,20 @@ $("#f-view").addEventListener("change", (e) => {
 
 function showSaveView() {
   state.modalView = "save-view";
-  const current = state.views.find((v) => v.id === state.viewId);
   openModal(`
-    <h2 id="modal-title">Save this view</h2>
-    <p class="muted">Saves the table's filters and sorting under a name, to use again here, in the export and in automations.</p>
-    <label class="field"><span>Name</span><input type="text" id="view-name" maxlength="80" autocomplete="off" value="${esc(current?.name ?? "")}"></label>
+    <h2 id="modal-title">Save as a new view</h2>
+    <p class="muted">Saves the table's filters and sorting under a name, to use again here, in the export and in automations.
+      To change the view that's picked instead, use <b>Save view</b>.</p>
+    <label class="field"><span>Name</span><input type="text" id="view-name" maxlength="80" autocomplete="off" value=""></label>
     <p class="muted small" id="view-name-note"></p>
     <div class="buttons"><button type="button" class="btn" data-act="close">Cancel</button>
       <button type="button" class="btn primary" data-act="view-save-confirm">Save</button></div>`);
   const input = $("#view-name");
   const note = () => {
     const same = state.views.find((v) => v.name.toLowerCase() === input.value.trim().toLowerCase());
-    $("#view-name-note").textContent = same ? `This replaces the saved view “${same.name}”.` : "";
+    const follows = same ? (auto.data?.automations ?? []).filter((x) => x.automation.followView && x.automation.viewId === same.id).length : 0;
+    $("#view-name-note").textContent = same ? `This replaces the saved view “${same.name}”.` +
+      (follows ? ` Automations that follow it use the new filters.` : "") : "";
   };
   input.addEventListener("input", note);
   input.addEventListener("keydown", (e) => { if (e.key === "Enter") saveView(); });
@@ -426,7 +460,7 @@ function confirmDeleteView() {
   if (!v) return;
   state.modalView = "delete-view";
   openModal(`<h2 id="modal-title">Delete the view “${esc(v.name)}”?</h2>
-    <p>The table keeps its filters; only the saved name goes. Automations that were set up from it keep their own copy of the filters.</p>
+    <p>The table keeps its filters; only the saved name goes. Automations that follow it keep its current filters as their own conditions.</p>
     <div class="buttons"><button type="button" class="btn" data-act="close">Keep it</button>
       <button type="button" class="btn danger" data-act="view-delete-confirm" data-id="${v.id}">Delete</button></div>`);
 }
@@ -445,6 +479,7 @@ async function deleteView(id) {
 }
 
 $("#view-save").addEventListener("click", showSaveView);
+$("#view-update").addEventListener("click", updateView);
 $("#view-delete").addEventListener("click", confirmDeleteView);
 
 // ---------- jobs table ----------
@@ -1610,14 +1645,15 @@ function renderAutomation() {
   // The list
   $("#auto-list").innerHTML = list.length ? list.map(({ automation: x, status: st }) => {
     const c = x.criteria;
-    const what = !c.matches.length ? "every new job" : c.matches.join(", ");
+    const view = x.followView ? state.views.find((v) => v.id === x.viewId) : null;
+    const what = x.followView ? `follows the view “${view?.name ?? "?"}”` : !c.matches.length ? "every new job" : c.matches.join(", ");
     const health = !x.enabled ? "Off" : st?.failing ? `<span class="error">Not working: ${esc(st.lastError)}</span>`
       : `On${st?.lastSentUtc ? `, last sent ${esc(ago(st.lastSentUtc))}` : ""}`;
     return `<li class="auto-item${x.enabled ? "" : " off"}" data-id="${x.id}">
       <label class="switch" title="${x.enabled ? "Turn off" : "Turn on"}"><input type="checkbox" data-act="auto-enable"${x.enabled ? " checked" : ""} role="switch"><span class="slider" aria-hidden="true"></span><span class="sr">${esc(x.name)} on</span></label>
       <div class="auto-main">
         <div><b>${esc(x.name)}</b> <span class="muted">· ${esc(SERVICE_NAMES[x.service] ?? x.service)}</span></div>
-        <div class="muted small">${esc(what)}${criteriaSummary(c)} · ${fmt(st?.sentTotal ?? 0)} sent · ${health}</div>
+        <div class="muted small">${esc(what)}${x.followView ? "" : esc(criteriaSummary(c))} · ${fmt(st?.sentTotal ?? 0)} sent · ${health}</div>
       </div>
       <div class="v-actions">
         <button type="button" class="btn sm" data-act="auto-edit">Edit</button>
@@ -1659,7 +1695,7 @@ function openEditor(automation) {
   $("#wh-result").hidden = true;
   $("#wh-help").hidden = true;
   const blank = { id: 0, name: "", enabled: false, service: "homeassistant", url: "", token: "", userKey: "", notifyAction: "",
-    criteria: { ...DEFAULT_FILTER, matches: ["High", "Medium"] }, summary: false, sinceUtc: null, viewId: null };
+    criteria: { ...DEFAULT_FILTER, matches: ["High", "Medium"] }, summary: false, sinceUtc: null, viewId: null, followView: false };
   fillWebhookForm(automation ?? blank);
   $("#wh-head").textContent = automation ? `Edit “${automation.name}”` : "New automation";
   loadHistory();
@@ -1804,10 +1840,22 @@ const toLocalInput = (iso) => {
 };
 const fromLocalInput = (v) => (v ? new Date(v).toISOString() : null);
 
+function followedView() {
+  return $("input[name=wh-source]:checked")?.value === "view" ? state.views.find((v) => String(v.id) === $("#wh-view").value) ?? null : null;
+}
+
 function readWebhookForm() {
-  const criteria = readFilterEditor("wh-filter");
-  const every = $("input[name=wh-scope]:checked")?.value === "every";
-  criteria.matches = every ? [] : $$("#wh-matches input:checked").map((c) => c.value);
+  const view = followedView();
+  let criteria, every;
+  if (view) {
+    // The view's filters, title matches included; the server uses the saved view itself.
+    criteria = { ...DEFAULT_FILTER, ...view.filter, posting: "", foundWithin: null };
+    every = !criteria.matches?.length || criteria.matches.length === MATCHES.length;
+  } else {
+    criteria = readFilterEditor("wh-filter");
+    every = $("input[name=wh-scope]:checked")?.value === "every";
+    criteria.matches = every ? [] : $$("#wh-matches input:checked").map((c) => c.value);
+  }
   const service = $("#wh-service").value;
   return {
     id: auto.editing ?? 0,
@@ -1823,7 +1871,8 @@ function readWebhookForm() {
     summary: $("input[name=wh-mode]:checked")?.value === "summary",
     // Unchanged start time: send it as saved (the field only shows minutes), so the server can tell it wasn't chosen.
     sinceUtc: $("#wh-since").value === toLocalInput(auto.sinceBase) ? auto.sinceBase ?? null : fromLocalInput($("#wh-since").value),
-    viewId: auto.viewId ?? null,
+    viewId: view ? view.id : auto.viewId ?? null,
+    followView: Boolean(view),
   };
 }
 
@@ -1850,31 +1899,58 @@ function fillWebhookForm(w) {
   $(`input[name=wh-mode][value=${w.summary ? "summary" : "each"}]`).checked = true;
   $("#wh-criteria").innerHTML = filterEditorHtml("wh-filter", c, { noMatches: true });
   $("#wh-since").value = toLocalInput(w.sinceUtc);
-  renderViewChoice();
+  renderViewChoice(Boolean(w.followView));
   auto.formBase = JSON.stringify(readWebhookForm());
   updateWebhookState();
   previewWebhook();
 }
 
-function renderViewChoice() {
+// Which jobs: conditions set in the editor, or a saved view the automation follows.
+function renderViewChoice(follow) {
   const sel = $("#wh-view");
-  $("#wh-view-row").hidden = !state.views.length;
-  sel.innerHTML = state.views.map((v) => `<option value="${v.id}"${v.id === auto.viewId ? " selected" : ""}>${esc(v.name)}</option>`).join("");
+  const has = state.views.length > 0;
+  sel.innerHTML = has ? state.views.map((v) => `<option value="${v.id}"${v.id === auto.viewId ? " selected" : ""}>${esc(v.name)}</option>`).join("")
+    : `<option value="">(no saved views yet)</option>`;
+  const viewRadio = $("input[name=wh-source][value=view]");
+  viewRadio.disabled = !has;
+  sel.disabled = !has;
+  $("#wh-follow-row").title = has ? "" : "Save a view in the table first (Save as…, next to the saved views list).";
+  $(`input[name=wh-source][value=${follow && has ? "view" : "own"}]`).checked = true;
+  applySource();
 }
 
-function loadViewIntoEditor() {
-  const v = state.views.find((x) => String(x.id) === $("#wh-view").value);
-  if (!v) return;
-  const f = { ...DEFAULT_FILTER, ...v.filter };
-  auto.viewId = v.id;
-  const every = !f.matches.length || f.matches.length === MATCHES.length;
-  $(`input[name=wh-scope][value=${every ? "every" : "matches"}]`).checked = true;
-  $$("#wh-matches input").forEach((x) => (x.checked = f.matches.includes(x.value)));
-  $("#wh-criteria").innerHTML = filterEditorHtml("wh-filter", f, { noMatches: true });
-  if (!$("#wh-name").value.trim()) $("#wh-name").value = v.name;
-  toast(`Loaded the conditions of “${v.name}”. Saving keeps a copy: later changes to the view don't change this automation.`);
-  updateWebhookState();
-  previewWebhook();
+function applySource() {
+  const view = followedView();
+  $("#wh-notify-box").hidden = Boolean(view);
+  $("#wh-only-box").hidden = Boolean(view);
+  const note = $("#wh-view-note");
+  note.hidden = !view;
+  if (view) {
+    const f = { ...DEFAULT_FILTER, ...view.filter };
+    const every = !f.matches?.length || f.matches.length === MATCHES.length;
+    const desc = describeFilter({ ...f, matches: [], posting: "", foundWithin: null });
+    note.innerHTML = `<b>${every ? "Every new job" : `New jobs whose title match is ${esc(f.matches.join(", "))}`}</b>${desc ? `, ${esc(desc)}` : ""}.<br>` +
+      `When you change this view in the table and select <b>Save view</b>, this automation uses the new filters, from that moment on. ` +
+      `The view's "still posted" and "found in" choices don't apply: only new jobs that are still posted are sent.`;
+  }
+}
+
+// Switching from a view to conditions set here starts from a copy of the view's filters.
+function sourceChanged(e) {
+  if (e.target.name === "wh-source" && e.target.value === "own") {
+    const v = state.views.find((x) => String(x.id) === $("#wh-view").value);
+    if (v) {
+      const f = { ...DEFAULT_FILTER, ...v.filter };
+      const every = !f.matches.length || f.matches.length === MATCHES.length;
+      $(`input[name=wh-scope][value=${every ? "every" : "matches"}]`).checked = true;
+      $$("#wh-matches input").forEach((x) => (x.checked = f.matches.includes(x.value)));
+      $("#wh-criteria").innerHTML = filterEditorHtml("wh-filter", f, { noMatches: true });
+      auto.viewId = v.id;
+      if (!$("#wh-name").value.trim()) $("#wh-name").value = v.name;
+    }
+  }
+  if (e.target.id === "wh-view") auto.viewId = Number(e.target.value) || null;
+  applySource();
 }
 
 // How many recent jobs the conditions in the form would have matched (whether or not anything was sent).
@@ -2020,6 +2096,7 @@ $("#wh-form").addEventListener("input", (e) => {
   else updateWebhookState();
 });
 $("#wh-form").addEventListener("change", (e) => {
+  if (e.target.name === "wh-source" || e.target.id === "wh-view") sourceChanged(e);
   if (e.target.id === "wh-service") {
     applyService();
     $("#wh-result").hidden = true;
@@ -2072,7 +2149,6 @@ $("#automation").addEventListener("click", async (e) => {
     if (webhookDirty() && !confirm("Leave without saving your changes to this automation?")) return;
     closeEditor();
   }
-  if (act === "wh-load-view") loadViewIntoEditor();
   const jobLink = e.target.closest(".job-link");
   if (jobLink) openDrawer(jobLink.dataset.key);
   if (act === "ntfy-topic") {

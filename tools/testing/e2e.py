@@ -432,6 +432,40 @@ def cmd_export(scratch):
         st, views = http("/api/views")
         check(len(views) == 1, f"one view listed ({len(views)})")
 
+        # An automation that follows the view: its conditions are the view's, and saving the view changes it.
+        def automation(aid):
+            return next(x["automation"] for x in http("/api/automation")[1]["automations"] if x["automation"]["id"] == aid)
+        st, r = http("/api/automations", {"name": "Follows IT", "enabled": True, "service": "webhook", "url": f"{FAKE}/hook/view",
+                                          "criteria": {"matches": ["Low"], "title": "ignored"}, "viewId": v["id"], "followView": True})
+        check(st == 200 and r["saved"]["followView"] and r["saved"]["criteria"]["location"] == "remote"
+              and r["saved"]["criteria"]["title"] == "IT, systems" and r["saved"]["criteria"]["matches"] == ["High", "Medium"],
+              f"following automation takes the view's filters ({st} {r if st != 200 else r['saved']['criteria']})")
+        fid = r["saved"]["id"]
+        since0 = r["saved"]["sinceUtc"]
+        st, prev = http("/api/automations/preview", {"name": "x", "criteria": {"matches": []}, "viewId": v["id"], "followView": True})
+        st2, prev2 = http("/api/automations/preview", {"name": "x", "criteria": {**f, "location": "remote"}})
+        check(st == 200 and prev["matched"] == prev2["matched"], f"preview uses the view ({prev.get('matched')} / {prev2.get('matched')})")
+        time.sleep(1.2)
+        st, r = http("/api/automations", {**automation(fid), "name": "Follows IT views"})
+        check(st == 200 and r["saved"]["sinceUtc"] == since0, "renaming doesn't restart an automation")
+        time.sleep(1.2)
+        st, v3 = http("/api/views", {"id": v["id"], "name": v2["name"], "filter": {**f, "location": "boston", "matches": ["High"]}, "sort": "title:asc"})
+        check(st == 200 and v3["id"] == v["id"] and v3["sort"] == "title:asc", f"Save view updates the picked view by id ({st})")
+        a2 = automation(fid)
+        check(a2["criteria"]["location"] == "boston" and a2["criteria"]["matches"] == ["High"], f"saving the view changed the automation ({a2['criteria']['location']})")
+        check(a2["sinceUtc"] > since0, "and it starts again from then")
+        st, r = http("/api/automations", {"name": "Bad view", "service": "webhook", "url": f"{FAKE}/x", "viewId": 999999, "followView": True})
+        check(st == 400, f"following a missing view is refused ({st})")
+        st, other = http("/api/views", {"name": "Other", "filter": {"matches": []}})
+        st, r = http("/api/views/" + str(other["id"]) + "/delete", {})
+        check(automation(fid)["followView"], "deleting another view leaves it alone")
+        st, keep = http("/api/views", {"id": v["id"], "name": v2["name"], "filter": {**f, "location": "boston", "matches": ["High"]}, "sort": "title:asc"})
+        st, r = http(f"/api/views/{v['id']}/delete", {})
+        a3 = automation(fid)
+        check(st == 200 and not a3["followView"] and a3["criteria"]["location"] == "boston", "deleting the view keeps its filters as the automation's own")
+        http(f"/api/automations/{fid}/delete", {})
+        st, v = http("/api/views", {"name": "IT High+Medium", "filter": f, "sort": "found", "dir": "desc"})
+
         # Export plan and download.
         st, plan = http("/api/export/plan", {"source": "view", "viewId": v["id"], "columns": "table"})
         check(st == 200 and plan["fileName"].lower().startswith("jobscraper - it high+medium - ") and plan["fileName"].endswith(".csv"), f"file name: {plan.get('fileName')}")

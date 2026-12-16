@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.0.6
+
+- Saved views: with a view picked, changing a filter or the sorting marks it "(changed)", and *Save view* updates that
+  view. *Save as…* saves a new one.
+- Automations can follow a saved view: they use the view's filters, and saving the view in the table changes them too.
+- Saving an automation without changing its conditions (renaming it, say) no longer restarts it from that moment.
+
 ## 1.0.5
 
 - Analyze this job reads the job description into the dialog, as Markdown: the posting's own words, with its headings,

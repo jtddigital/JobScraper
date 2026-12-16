@@ -178,6 +178,9 @@ public sealed class SavedViews(JobDb db)
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
+    /// <summary>Raised after a view is saved or deleted (automations that follow a view update from it).</summary>
+    public event Action? Changed;
+
     public IReadOnlyList<SavedView> List()
     {
         using var c = db.Open();
@@ -230,13 +233,18 @@ public sealed class SavedViews(JobDb db)
             target = JobDb.Count(c, "SELECT last_insert_rowid()", tx);
         }
         tx.Commit();
-        return Get(target!.Value)!;
+        var saved = Get(target!.Value)!;
+        Changed?.Invoke();
+        return saved;
     }
 
     public bool Delete(long id)
     {
-        using var c = db.Open();
-        return JobDb.Exec(c, "DELETE FROM views WHERE id = $id", null, ("$id", id)) > 0;
+        bool deleted;
+        using (var c = db.Open())
+            deleted = JobDb.Exec(c, "DELETE FROM views WHERE id = $id", null, ("$id", id)) > 0;
+        if (deleted) Changed?.Invoke();
+        return deleted;
     }
 }
 

@@ -44,8 +44,14 @@ public sealed record JobAutomation
     /// <summary>Only jobs first seen from this time on are sent. Set when the automation is turned on or its conditions change.</summary>
     public DateTime? SinceUtc { get; init; }
 
-    /// <summary>The saved view the conditions were last loaded from (a copy: editing the view doesn't change this).</summary>
+    /// <summary>
+    /// The saved view the conditions come from. With <see cref="FollowView"/> the automation uses the view's filters and
+    /// follows it: saving the view changes the automation. Otherwise the view is only where a copy was loaded from.
+    /// </summary>
     public long? ViewId { get; init; }
+
+    /// <summary>Use the saved view <see cref="ViewId"/> as the conditions, kept in step with it.</summary>
+    public bool FollowView { get; init; }
 
     public int Position { get; init; }
 
@@ -84,15 +90,19 @@ public sealed class AutomationStore
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
     private readonly JobDb _db;
+    private readonly SavedViews _views;
     private readonly Lock _lock = new();
     private List<JobAutomation> _all;
     private bool _autoScreen;
 
-    public AutomationStore(JobDb db)
+    public AutomationStore(JobDb db, SavedViews views)
     {
         _db = db;
+        _views = views;
         _all = Load();
         _autoScreen = db.GetSetting(AutoScreenKey) == "true";
+        views.Changed += FollowViews;
+        FollowViews(); // a view changed by an older version, or while this wasn't running
     }
 
     /// <summary>Screen the titles of new jobs automatically (one switch for everything).</summary>
@@ -119,6 +129,41 @@ public sealed class AutomationStore
         _db.SetSetting(AutoScreenKey, on ? "true" : "false");
         lock (_lock) _autoScreen = on;
         AutoScreenChanged?.Invoke(on);
+    }
+
+    // ---------- saved views ----------
+
+    /// <summary>
+    /// An automation that follows a saved view, with the view's filters as its conditions (title match levels included).
+    /// Throws <see cref="SettingsException"/> when the view no longer exists.
+    /// </summary>
+    public JobAutomation Resolve(JobAutomation a)
+    {
+        if (!a.FollowView) return a;
+        var view = (a.ViewId is { } id ? _views.Get(id) : null) ?? throw new SettingsException("That saved view no longer exists; pick another.");
+        return a with { Criteria = view.Filter };
+    }
+
+    /// <summary>
+    /// Brings the automations that follow a view up to date with it. A changed view counts as changed conditions: an
+    /// automation that's on starts again from now, so widening the view doesn't send every older job it now includes. When
+    /// the view was deleted, the automation keeps its last conditions as its own.
+    /// </summary>
+    private void FollowViews()
+    {
+        foreach (var a in All.Where(x => x.FollowView))
+        {
+            try
+            {
+                var view = a.ViewId is { } id ? _views.Get(id) : null;
+                if (view is null) Save(a with { FollowView = false });
+                else if (!Normalize(a with { Criteria = view.Filter }).Criteria.SameAs(a.Criteria)) Save(a);
+            }
+            catch (SettingsException)
+            {
+                // Its own settings can't be saved as they are (e.g. a destination that's no longer valid): leave it as it was.
+            }
+        }
     }
 
     // ---------- validation ----------
@@ -172,7 +217,7 @@ public sealed class AutomationStore
     /// </summary>
     public JobAutomation Save(JobAutomation next)
     {
-        var a = Normalize(next);
+        var a = Normalize(Resolve(next));
         if (a.Name.Length == 0) throw new SettingsException("Give the automation a name; it's shown in every notification.");
         if (a.Name.Length > 60) throw new SettingsException("Keep the name under 60 characters.");
         var destinationGiven = a.Service is "pushover" or "hass" ? a.Enabled : a.Url.Length > 0;
@@ -185,7 +230,7 @@ public sealed class AutomationStore
         lock (_lock)
         {
             var old = a.Id == 0 ? null : _all.FirstOrDefault(x => x.Id == a.Id) ?? throw new SettingsException("That automation no longer exists.");
-            var criteriaChanged = old is null || old.Criteria.Normalized() != a.Criteria.Normalized();
+            var criteriaChanged = old is null || !old.Criteria.SameAs(a.Criteria);
             var startChosen = a.SinceUtc is not null && a.SinceUtc != old?.SinceUtc;
             var since = startChosen ? a.SinceUtc
                 : a.Enabled && (old is null || !old.Enabled || criteriaChanged || old.SinceUtc is null) ? DateTime.UtcNow
@@ -208,6 +253,7 @@ public sealed class AutomationStore
             }
             tx.Commit();
             _all = Load();
+            saved = _all.First(x => x.Id == saved.Id); // as stored (times to the second)
         }
         Changed?.Invoke();
         return saved;

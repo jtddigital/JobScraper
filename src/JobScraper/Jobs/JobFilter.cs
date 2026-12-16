@@ -74,6 +74,13 @@ public sealed record JobFilter
         Status = Status is "none" or "applied" or "rejected" or "active" ? Status : "",
     };
 
+    /// <summary>
+    /// The same conditions, once normalized. (A record's own equality compares <see cref="Matches"/> by reference, so two
+    /// equal filters would differ.)
+    /// </summary>
+    public bool SameAs(JobFilter? other) => other is not null &&
+        System.Text.Json.JsonSerializer.Serialize(Normalized()) == System.Text.Json.JsonSerializer.Serialize(other.Normalized());
+
     /// <summary>No conditions set.</summary>
     [JsonIgnore]
     public bool IsEmpty => Normalized() is var n && n.Q.Length == 0 && n.Title.Length == 0 && n.TitleNot.Length == 0 && n.Company.Length == 0 &&

@@ -30,7 +30,8 @@
       <option value="removed">No longer posted</option>
     </select>
     <select id="f-view" aria-label="Saved views"></select>
-    <button type="button" id="view-save" class="link" title="Save the table's filters and sort under a name">Save view…</button>
+    <button type="button" id="view-update" class="link" hidden title="Save the table's filters and sort into the selected view">Save view</button>
+    <button type="button" id="view-save" class="link" title="Save the table's filters and sort under a new name">Save as…</button>
     <button type="button" id="view-delete" class="link" hidden>Delete view</button>
     <span class="hint">Click a column name to sort (again to reverse, a third time to stop); Shift+click adds a column.
       Text filters: <i>remote, boston</i> matches either; <i>"er"</i> in quotes matches only the whole word.</span>
@@ -256,7 +257,15 @@
           <button type="button" class="link inline" data-act="wh-help" aria-expanded="false">Show me how</button></p>
         <div id="wh-help" class="callout help" hidden></div>
 
-        <fieldset class="field">
+        <fieldset class="field" id="wh-source-box">
+          <legend>Which jobs</legend>
+          <label class="radio"><input type="radio" name="wh-source" value="own"> Conditions set here</label>
+          <label class="radio" id="wh-follow-row"><input type="radio" name="wh-source" value="view"> Follow a saved view:
+            <select id="wh-view" aria-label="Saved view to follow"></select></label>
+          <p class="muted small" id="wh-view-note" hidden></p>
+        </fieldset>
+
+        <fieldset class="field" id="wh-notify-box">
           <legend>Notify about</legend>
           <label class="radio"><input type="radio" name="wh-scope" value="matches"> New jobs whose title match is</label>
           <div class="checks" id="wh-matches">
@@ -268,16 +277,14 @@
           <label class="radio"><input type="radio" name="wh-scope" value="every"> Every new job, as soon as it's found</label>
         </fieldset>
 
-        <fieldset class="field">
+        <fieldset class="field" id="wh-only-box">
           <legend>Only when</legend>
           <p class="muted small crit-hint">Leave a box empty for no condition. Separate alternatives with commas:
             <i>remote, boston</i> matches either; every word of one alternative must appear; a word in quotes, like
-            <i>"er"</i>, must appear as a whole word.
-            <span id="wh-view-row">Or start from a saved view: <select id="wh-view" aria-label="Saved view to load"></select>
-            <button type="button" class="link inline" data-act="wh-load-view">Load its conditions</button></span></p>
+            <i>"er"</i>, must appear as a whole word.</p>
           <div id="wh-criteria"></div>
-          <div id="wh-preview" class="preview-box muted small" aria-live="polite"></div>
         </fieldset>
+        <div id="wh-preview" class="preview-box muted small" aria-live="polite"></div>
 
         <fieldset class="field">
           <legend>Start</legend>
