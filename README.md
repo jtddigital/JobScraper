@@ -423,11 +423,13 @@ service, **Home Assistant (this instance)**, which calls one of your notify acti
 [DOCS.md](homeassistant/jobscraper/DOCS.md) covers installing, the API key, moving your data over from the PC, your own
 site templates and backups.
 
-The repository is private and Home Assistant can't add private repositories to its app store, so it's installed as a
-local app: `python tools/ha/package.py` creates `dist/ha-app/jobscraper/` (the app folder plus the source, without your
-data), which you copy into Home Assistant's `local_apps` folder (Samba share or SSH). Home Assistant then builds it on
-the device (amd64 or aarch64). Run only one copy against your data at a time: stop the PC copy before the app starts
-scraping.
+**Install:** [add this repository to Home Assistant](https://my.home-assistant.io/redirect/supervisor_add_addon_repository/?repository_url=https%3A%2F%2Fgithub.com%2Fjtddigital%2FJobScraper) (or add `https://github.com/jtddigital/JobScraper` under
+*Settings › Apps › App store › ⋮ › Repositories*), then install **JobScraper**. Home Assistant pulls a ready-built image
+(`ghcr.io/jtddigital/jobscraper-amd64` or `-aarch64`), which `.github/workflows/ha-publish.yml` builds and publishes
+when the app or its source changes on `main`; raise `version` in `homeassistant/jobscraper/config.yaml` for Home
+Assistant to offer the update. To run your own changes, `python tools/ha/package.py` creates `dist/ha-app/jobscraper/`
+(without `image`, so it's built on the device) to copy into Home Assistant's `local_apps` folder. Run only one copy
+against your data at a time: stop the PC copy before the app starts scraping.
 
 `.github/workflows/ha-app.yml` lints `config.yaml`, builds the image for both architectures and runs it the way the
 Supervisor does, behind a simulated ingress proxy and Core API (`tools/testing/ha_docker_test.sh`).

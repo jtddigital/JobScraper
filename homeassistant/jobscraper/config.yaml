@@ -4,6 +4,9 @@ version: "1.0.0"
 slug: jobscraper
 description: Watches career sites for new jobs, rates them against your resume with Claude, and notifies your phone.
 url: https://github.com/jtddigital/JobScraper
+# Installed from the repository, Home Assistant pulls this ready-built image (tag = version), published by
+# .github/workflows/ha-publish.yml. tools/ha/package.py leaves this out for a local app, which is built on the device.
+image: ghcr.io/jtddigital/jobscraper-{arch}
 arch:
   - aarch64
   - amd64
