@@ -25,6 +25,9 @@ public sealed record ExportSettingsRequest(bool Enabled);
 
 public sealed record AutoScreenRequest(bool AutoScreen);
 
+/// <summary>An API key sent from the Settings panel (to save, or to check before saving). Never sent back.</summary>
+public sealed record KeyRequest(string? Key);
+
 public sealed record EnableRequest(bool Enabled);
 
 public sealed record ViewSaveRequest(long? Id, string? Name, JobFilter? Filter, string? Sort, string? Dir, string[]? Columns);
@@ -210,6 +213,18 @@ public static class WebUi
             return Results.Ok(new { ok, message });
         });
 
+        // Settings: the Anthropic API key (write-only: only whether it's set and its last 4 characters come back) and the AI models.
+        api.MapGet("/settings", (AnthropicCredentials keys, AiSettings ai) => Results.Ok(SettingsState(keys, ai)));
+        api.MapPost("/settings/api-key", (AnthropicCredentials keys, AiSettings ai, KeyRequest req) =>
+            KeyGuard(() => keys.Save(req.Key), keys, ai));
+        api.MapPost("/settings/api-key/remove", (AnthropicCredentials keys, AiSettings ai) => KeyGuard(keys.Remove, keys, ai));
+        api.MapPost("/settings/api-key/check", async (AnthropicCredentials keys, KeyRequest req, CancellationToken ct) =>
+        {
+            var r = await keys.CheckAsync(req.Key, ct);
+            return Results.Ok(new { ok = r.Ok, message = r.Message, models = r.Models, source = SourceName(r.Source) });
+        });
+        api.MapPost("/settings/ai", (AnthropicCredentials keys, AiSettings ai, AiSettings.Overrides req) => KeyGuard(() => ai.Save(req), keys, ai));
+
         // The resume and context files, with their version history.
         var profile = api.MapGroup("/profile");
         profile.MapGet("", (ProfileFiles files) => Guard(() => Results.Ok(new
@@ -318,6 +333,43 @@ public static class WebUi
 
     private static IResult Guarded(Action change, AutomationStore store, AutoScreener screener, JobNotifier notifier) =>
         Guarded(() => { change(); return null; }, store, screener, notifier);
+
+    private static string SourceName(KeySource s) => s.ToString().ToLowerInvariant();
+
+    private static object SettingsState(AnthropicCredentials keys, AiSettings ai)
+    {
+        var k = keys.Status();
+        var c = ai.Current;
+        var d = ai.Defaults;
+        return new
+        {
+            apiKey = new
+            {
+                saved = k.Saved, last4 = k.SavedLast4, source = SourceName(k.Source), sourceText = k.SourceText,
+                homeAssistantOption = k.HomeAssistantOptionSet, environment = k.EnvironmentSet, profile = k.ProfileFound,
+            },
+            ai = new { c.TitleModel, c.TitleEffort, c.Model, c.AnalysisEffort, c.AutoScreenDailyLimitUsd },
+            defaults = new { d.TitleModel, d.TitleEffort, d.Model, d.AnalysisEffort, d.AutoScreenDailyLimitUsd },
+            models = AiSettings.Models, efforts = AiSettings.Efforts, homeAssistant = File.Exists(keys.OptionsFile),
+        };
+    }
+
+    private static IResult KeyGuard(Action change, AnthropicCredentials keys, AiSettings ai)
+    {
+        try
+        {
+            change();
+            return Results.Ok(SettingsState(keys, ai));
+        }
+        catch (KeyException ex)
+        {
+            return Results.BadRequest(new { error = ex.Message });
+        }
+        catch (Microsoft.Data.Sqlite.SqliteException)
+        {
+            return Results.Conflict(new { error = "Couldn't save the setting; the database is busy. Try again." });
+        }
+    }
 
     private static IResult Guard(Func<IResult> action)
     {

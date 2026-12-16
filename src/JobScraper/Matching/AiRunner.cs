@@ -48,16 +48,16 @@ public sealed class AiSetupException(string message) : Exception(message);
 /// The AI features, shared by the command line (<c>screen-titles</c>, <c>analyze</c>) and the web UI: plan a run with a
 /// cost estimate, run it with progress and cancellation, and write the results into the jobs table.
 /// </summary>
-public sealed class AiRunner(IServiceProvider services, IOptions<AiOptions> aiOptions, IOptions<ScraperOptions> scraperOptions,
+public sealed class AiRunner(IServiceProvider services, AiSettings aiSettings, IOptions<ScraperOptions> scraperOptions,
     IHostEnvironment env, TemplateLoader loader, PostingFetcher fetcher, ProfileFiles profileFiles, JobDb db, JobEvents events, ILogger<AiRunner> logger)
 {
     public const string FirstFailureHint =
-        "Stopped after the first request failed. If it is about credentials: run `ant auth login` (or set the ANTHROPIC_API_KEY environment variable) and try again.";
+        "Stopped after the first request failed. If it is about credentials: add or check your Anthropic API key under Settings (or run `ant auth login`) and try again.";
 
     /// <summary>Loads the profile. Throws <see cref="AiSetupException"/> when something is missing.</summary>
     public AiSession Open()
     {
-        var o = aiOptions.Value;
+        var o = aiSettings.Current;
         try
         {
             profileFiles.CaptureAll(); // so the version history has every resume and context that results were made with

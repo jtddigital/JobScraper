@@ -2,7 +2,6 @@ using System.Collections.Concurrent;
 using System.Text.Json;
 using Anthropic;
 using Anthropic.Models.Beta.Messages;
-using Microsoft.Extensions.Options;
 
 namespace JobScraper.Matching;
 
@@ -22,12 +21,11 @@ public sealed class AiRefusalException(string? category, string? explanation)
 /// The two AI calls: title-only screening (many titles per request) and full posting analysis (one job per request).
 /// Both send the cached resume/context prefix first and ask for JSON that must match a schema (structured outputs).
 /// </summary>
-public sealed class JobAi(IOptions<AiOptions> options)
+public sealed class JobAi(AiSettings settings, AnthropicCredentials credentials)
 {
     private const string FallbackBeta = "server-side-fallback-2026-07-01";
 
-    private readonly AiOptions _o = options.Value;
-    private readonly Lazy<AnthropicClient> _client = new(() => new AnthropicClient()); // API key from ANTHROPIC_API_KEY or `ant auth login`
+    private readonly AiOptions _o = settings.Current;
 
     public AiUsage Usage { get; } = new();
 
@@ -107,7 +105,9 @@ public sealed class JobAi(IOptions<AiOptions> options)
     private async Task<string> SendAsync(MessageCreateParams parameters, CancellationToken ct)
     {
         var model = (parameters.Model.ToString() ?? "").Trim('"'); // ToString() gives the JSON form, quotes included
-        var message = await _client.Value.Beta.Messages.Create(parameters, cancellationToken: ct);
+        // The client comes from the key in use now (Settings, Home Assistant option, ANTHROPIC_API_KEY or `ant auth login`),
+        // so a new key applies to the next request.
+        var message = await credentials.Client().Beta.Messages.Create(parameters, cancellationToken: ct);
         Usage.Add(model, message.Usage);
 
         if (message.StopReason == "refusal")

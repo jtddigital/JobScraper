@@ -524,6 +524,7 @@ async function openDrawer(key) {
   renderDrawer();
   closeProfile();
   closeAutomation();
+  closeSettings();
   $("#drawer").hidden = false;
   $("#scrim").hidden = false;
   $("#drawer").focus();
@@ -603,7 +604,7 @@ $("#drawer").addEventListener("click", (e) => {
   if (act === "star") toggleStar(d.Key);
   if (act === "analyze") startAi({ kind: "analyze", keys: [d.Key], redo: Boolean(d.AnalyzedUtc) });
 });
-$("#scrim").addEventListener("click", () => { closeDrawer(); closeProfile(); closeAutomation(); });
+$("#scrim").addEventListener("click", () => { closeDrawer(); closeProfile(); closeAutomation(); closeSettings(); });
 
 // ---------- AI runs ----------
 
@@ -774,6 +775,7 @@ $("#modal").addEventListener("click", async (e) => {
   if (act === "run") runAi();
   if (act === "view-save-confirm") saveView();
   if (act === "view-delete-confirm") deleteView(Number(el.dataset.id));
+  if (act === "key-remove-confirm") { closeModal(); settingsCall("api/settings/api-key/remove", {}, "Saved key removed."); }
   if (act === "auto-del-confirm") {
     const id = Number(el.dataset.id);
     closeModal();
@@ -848,6 +850,7 @@ function openProfile(tab) {
   if (tab) state.profileTab = tab;
   closeDrawer();
   closeAutomation();
+  closeSettings();
   $("#profile").hidden = false;
   $("#scrim").hidden = false;
   showProfileTab();
@@ -1313,6 +1316,7 @@ async function loadAutomation() {
 function openAutomation() {
   closeDrawer();
   closeProfile();
+  closeSettings();
   $("#automation").hidden = false;
   syncScrim();
   loadAutomation();
@@ -1326,7 +1330,7 @@ function closeAutomation() {
 }
 
 function syncScrim() {
-  $("#scrim").hidden = $("#drawer").hidden && $("#profile").hidden && $("#automation").hidden;
+  $("#scrim").hidden = $("#drawer").hidden && $("#profile").hidden && $("#automation").hidden && $("#settings").hidden;
 }
 
 const dollars = (n) => (n == null ? "" : n < 0.01 ? "under $0.01" : `$${n.toFixed(2)}`);
@@ -1859,6 +1863,161 @@ $("#automation").addEventListener("click", async (e) => {
 // While the panel is open, keep its status current.
 setInterval(() => { if (!$("#automation").hidden) loadAutomation(); }, 5000);
 
+// ---------- settings: API key and AI models ----------
+
+const settings = { data: null, aiBase: null };
+
+async function loadSettings() {
+  try { settings.data = await api("api/settings"); } catch { return; }
+  renderSettings();
+}
+
+function openSettings() {
+  closeDrawer();
+  closeProfile();
+  closeAutomation();
+  $("#settings").hidden = false;
+  syncScrim();
+  loadSettings();
+  $("#settings").focus();
+}
+
+function closeSettings() {
+  $("#settings").hidden = true;
+  syncScrim();
+}
+
+function renderSettings() {
+  const d = settings.data;
+  if (!d) return;
+  const k = d.apiKey;
+  const none = k.source === "none";
+  $("#btn-settings").classList.toggle("attention", none);
+  $("#btn-settings").title = none ? "Add your Anthropic API key to use the AI features" : "Anthropic API key and AI models";
+  const prompt = $("#key-prompt");
+  prompt.hidden = !none;
+  prompt.innerHTML = "<b>Add your API key</b> to use title screening and job analysis. Paste it below and select <i>Save key</i>." +
+    (d.homeAssistant ? "" : " (On this PC you can also sign in with <code>ant auth login</code> instead.)");
+  $("#key-status").innerHTML = k.saved
+    ? `A key is saved here, ending in <b>…${esc(k.last4)}</b>.${k.source === "settings" ? " It's the one in use." : ""}`
+    : none ? "No key is saved here." : `No key is saved here. In use: <b>${sourceHtml(k.sourceText)}</b>.`;
+  $("#key-label").textContent = k.saved ? "Replace with a new key" : "API key";
+  $("#key-save").textContent = k.saved ? "Replace key" : "Save key";
+  $("#key-remove").hidden = !k.saved;
+  const order = [
+    `<b>${k.saved ? "✓" : "–"}</b> a key saved here`,
+    ...(d.homeAssistant ? [`<b>${k.homeAssistantOption ? "✓" : "–"}</b> the Home Assistant app's option`] : []),
+    `<b>${k.environment ? "✓" : "–"}</b> the ANTHROPIC_API_KEY environment variable`,
+    ...(d.homeAssistant ? [] : [`<b>${k.profile ? "✓" : "–"}</b> an <code>ant auth login</code> sign-in`]),
+  ];
+  $("#key-order").innerHTML = `Used in this order: ${order.join(", then ")}. In use now: <b>${sourceHtml(k.sourceText)}</b>.`;
+
+  // AI models
+  $("#model-list").innerHTML = d.models.map((m) => `<option value="${esc(m)}">`).join("");
+  for (const id of ["#ai-title-effort", "#ai-effort"])
+    if (!$(id).options.length) $(id).innerHTML = d.efforts.map((e) => `<option value="${e}">${e}</option>`).join("");
+  if (!settings.aiBase || !aiDirty()) fillAiForm(d.ai);
+  updateAiState();
+}
+
+// "your ant auth login sign-in" with the command shown as code.
+const sourceHtml = (text) => esc(text).replace("ant auth login", "<code>ant auth login</code>");
+
+function fillAiForm(a) {
+  $("#ai-title-model").value = a.titleModel;
+  $("#ai-title-effort").value = a.titleEffort;
+  $("#ai-model").value = a.model;
+  $("#ai-effort").value = a.analysisEffort;
+  $("#ai-limit").value = a.autoScreenDailyLimitUsd;
+  settings.aiBase = JSON.stringify(readAiForm());
+}
+
+function readAiForm() {
+  return {
+    titleModel: $("#ai-title-model").value.trim(), titleEffort: $("#ai-title-effort").value,
+    model: $("#ai-model").value.trim(), analysisEffort: $("#ai-effort").value,
+    autoScreenDailyLimitUsd: numberOrNull($("#ai-limit").value),
+  };
+}
+
+const aiDirty = () => JSON.stringify(readAiForm()) !== settings.aiBase;
+
+function updateAiState() {
+  const d = settings.data;
+  if (!d) return;
+  const dirty = aiDirty();
+  $("#ai-save").disabled = !dirty;
+  const def = d.defaults;
+  const isDefault = JSON.stringify(readAiForm()) === JSON.stringify({ titleModel: def.titleModel, titleEffort: def.titleEffort, model: def.model,
+    analysisEffort: def.analysisEffort, autoScreenDailyLimitUsd: def.autoScreenDailyLimitUsd });
+  $("#ai-defaults").hidden = isDefault;
+  $("#ai-state").textContent = dirty ? "Unsaved changes" : isDefault ? "The defaults from appsettings.json." : "Saved.";
+  $("#ai-state").classList.toggle("dirty", dirty);
+}
+
+async function settingsCall(path, body, message) {
+  try {
+    settings.data = await api(path, body);
+    renderSettings();
+    loadAiInfo();
+    if (message) toast(message);
+    return true;
+  } catch (e) {
+    toast(e.message, true);
+    return false;
+  }
+}
+
+$("#btn-settings").addEventListener("click", openSettings);
+
+$("#key-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const input = $("#key-input");
+  if (!input.value.trim()) { toast("Paste your API key first.", true); input.focus(); return; }
+  const ok = await settingsCall("api/settings/api-key", { key: input.value }, "Key saved. The next AI request uses it.");
+  if (ok) { input.value = ""; $("#key-result").textContent = ""; }
+});
+
+$("#key-remove").addEventListener("click", () => {
+  state.modalView = "remove-key";
+  openModal(`<h2 id="modal-title">Remove the saved API key?</h2>
+    <p>JobScraper then uses the next source in the list, if there is one; otherwise the AI features stop until you add a key.</p>
+    <div class="buttons"><button type="button" class="btn" data-act="close">Keep it</button>
+      <button type="button" class="btn danger" data-act="key-remove-confirm">Remove</button></div>`);
+});
+
+$("#key-check").addEventListener("click", async () => {
+  const button = $("#key-check"), result = $("#key-result");
+  const typed = $("#key-input").value.trim();
+  button.disabled = true;
+  button.textContent = "Checking…";
+  result.textContent = "";
+  try {
+    const r = await api("api/settings/api-key/check", { key: typed || null });
+    result.textContent = (typed && r.ok ? "This key works (not saved yet). " : "") + r.message.replace(/^This key works: /, typed ? "It " : "This key works: ");
+    result.classList.toggle("error", !r.ok);
+  } catch (e) {
+    result.textContent = e.message;
+    result.classList.add("error");
+  } finally {
+    button.disabled = false;
+    button.textContent = "Check key";
+  }
+});
+
+$("#ai-form").addEventListener("input", updateAiState);
+$("#ai-form").addEventListener("change", updateAiState);
+$("#ai-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const ok = await settingsCall("api/settings/ai", readAiForm(), "Saved. The next AI run uses these settings.");
+  if (ok) fillAiForm(settings.data.ai);
+  updateAiState();
+});
+$("#ai-defaults").addEventListener("click", () => { fillAiForm(settings.data.defaults); settings.aiBase = ""; updateAiState(); });
+$("#settings").addEventListener("click", (e) => {
+  if (e.target.closest("[data-act]")?.dataset.act === "close-settings") closeSettings();
+});
+
 // ---------- filter editor (export and automations) ----------
 
 // The same conditions as the table's column filters, as a form. opts: { q, found, posting } show those rows.
@@ -2065,6 +2224,7 @@ document.addEventListener("keydown", (e) => {
     else if (!$("#modal").hidden) closeModal();
     else if (!$("#profile").hidden) closeProfile();
     else if (!$("#automation").hidden) closeAutomation();
+    else if (!$("#settings").hidden) closeSettings();
     else if (!$("#drawer").hidden) closeDrawer();
   }
   if (e.key === "/" && !["INPUT", "SELECT", "TEXTAREA"].includes(document.activeElement?.tagName)) {
@@ -2077,6 +2237,7 @@ document.addEventListener("keydown", (e) => {
 
 syncFilters();
 loadViews();
+loadSettings();
 loadSites();
 loadJobs();
 loadAiInfo();
