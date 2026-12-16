@@ -1,0 +1,9 @@
+// Careers: bridgebio.com  (greenhouse, ~82 openings when added 2026-12-15)
+{
+  "name": "BridgeBio Pharma",
+  "company": "BridgeBio Pharma",
+  "preset": "greenhouse",
+  "vars": {
+    "board": "bridgebio"
+  }
+}

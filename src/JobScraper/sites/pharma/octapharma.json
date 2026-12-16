@@ -1,0 +1,9 @@
+// Careers: octapharma.com  (successfactors, ~54 openings when added 2026-12-15)
+{
+  "name": "Octapharma",
+  "company": "Octapharma",
+  "preset": "successfactors",
+  "vars": {
+    "host": "careers.octapharma.com"
+  }
+}

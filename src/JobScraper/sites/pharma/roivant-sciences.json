@@ -1,0 +1,9 @@
+// Careers: roivant.com  (greenhouse, ~11 openings when added 2026-12-15)
+{
+  "name": "Roivant Sciences",
+  "company": "Roivant Sciences",
+  "preset": "greenhouse",
+  "vars": {
+    "board": "roivantsciences"
+  }
+}

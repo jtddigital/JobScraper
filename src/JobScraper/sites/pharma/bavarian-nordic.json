@@ -1,0 +1,11 @@
+// Careers: bavarian-nordic.com  (workday, ~35 openings when added 2026-12-15)
+{
+  "name": "Bavarian Nordic",
+  "company": "Bavarian Nordic",
+  "preset": "workday",
+  "vars": {
+    "tenant": "bavariannordic",
+    "wd": "wd103",
+    "site": "BavarianNordic"
+  }
+}

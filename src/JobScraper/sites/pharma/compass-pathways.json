@@ -1,0 +1,9 @@
+// Careers: compasspathways.com  (greenhouse, ~32 openings when added 2026-12-15)
+{
+  "name": "Compass Pathways",
+  "company": "Compass Pathways",
+  "preset": "greenhouse",
+  "vars": {
+    "board": "compasspathways"
+  }
+}

@@ -1,0 +1,11 @@
+// Careers: beonemedicines.com  (workday, ~259 openings when added 2026-12-15)
+{
+  "name": "BeOne Medicines",
+  "company": "BeOne Medicines",
+  "preset": "workday",
+  "vars": {
+    "tenant": "beigene",
+    "wd": "wd5",
+    "site": "BeiGene"
+  }
+}

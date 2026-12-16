@@ -1,0 +1,9 @@
+// Careers: jazzpharma.com  (radancy, ~66 openings when added 2026-12-15)
+{
+  "name": "Jazz Pharmaceuticals",
+  "company": "Jazz Pharmaceuticals",
+  "preset": "radancy",
+  "vars": {
+    "host": "careers.jazzpharma.com"
+  }
+}

@@ -1,0 +1,16 @@
+{
+  // Paylocity recruiting (recruiting.paylocity.com/recruiting/jobs/All/<guid>/...). Site needs vars: guid.
+  // The page embeds its job list as JSON in "window.pageData = {...};".
+  "type": "json",
+  "request": { "url": "https://recruiting.paylocity.com/recruiting/jobs/All/{{guid}}" },
+  "contentRegex": "window\\.pageData\\s*=\\s*(\\{.*?\\});\\s*</script>",
+  "items": "Jobs",
+  "fields": {
+    "id": "JobId",
+    "title": "JobTitle",
+    "location": "JobLocation.City + JobLocation.State",
+    "department": "HiringDepartment",
+    "url": { "path": "JobId", "format": "https://recruiting.paylocity.com/Recruiting/Jobs/Details/{0}" },
+    "posted": "PublishedDate"
+  }
+}

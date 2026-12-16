@@ -1,0 +1,11 @@
+// Careers: insmed.com  (workday, ~70 openings when added 2026-12-15)
+{
+  "name": "Insmed",
+  "company": "Insmed",
+  "preset": "workday",
+  "vars": {
+    "tenant": "insmed",
+    "wd": "wd504",
+    "site": "EXTERNAL"
+  }
+}

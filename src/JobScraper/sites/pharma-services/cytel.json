@@ -1,0 +1,10 @@
+// Careers: cytel.com  (oracle, ~27 openings when added 2026-12-15)
+{
+  "name": "Cytel",
+  "company": "Cytel",
+  "preset": "oracle",
+  "vars": {
+    "host": "iblyjb.fa.ocs.oraclecloud.com",
+    "site": "cytel"
+  }
+}

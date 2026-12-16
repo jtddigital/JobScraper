@@ -1,0 +1,9 @@
+// Careers: beamtx.com  (greenhouse, ~37 openings when added 2026-12-15)
+{
+  "name": "Beam Therapeutics",
+  "company": "Beam Therapeutics",
+  "preset": "greenhouse",
+  "vars": {
+    "board": "beamtherapeutics"
+  }
+}

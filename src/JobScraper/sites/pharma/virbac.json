@@ -1,0 +1,11 @@
+// Careers: virbac.com  (workday, ~114 openings when added 2026-12-15)
+{
+  "name": "Virbac",
+  "company": "Virbac",
+  "preset": "workday",
+  "vars": {
+    "tenant": "virbac",
+    "wd": "wd103",
+    "site": "career"
+  }
+}

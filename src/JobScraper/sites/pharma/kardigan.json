@@ -1,0 +1,9 @@
+// Careers: kardigan.bio  (greenhouse, ~20 openings when added 2026-12-15)
+{
+  "name": "Kardigan",
+  "company": "Kardigan",
+  "preset": "greenhouse",
+  "vars": {
+    "board": "kardigan"
+  }
+}

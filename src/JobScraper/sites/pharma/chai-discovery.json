@@ -1,0 +1,9 @@
+// Careers: chaidiscovery.com  (ashby, ~24 openings when added 2026-12-15)
+{
+  "name": "Chai Discovery",
+  "company": "Chai Discovery",
+  "preset": "ashby",
+  "vars": {
+    "board": "chaidiscovery"
+  }
+}

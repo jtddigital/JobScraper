@@ -1,0 +1,12 @@
+// Careers: gsk.com  (workday, ~782 openings when added 2026-12-15)
+{
+  "name": "GSK",
+  "company": "GSK",
+  "preset": "workday",
+  "vars": {
+    "tenant": "gsk",
+    "wd": "wd5",
+    "site": "GSKCareers"
+  },
+  "intervalMinutes": 180
+}

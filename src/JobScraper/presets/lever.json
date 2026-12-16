@@ -1,0 +1,14 @@
+{
+  // Lever postings API. Site needs: vars.company  (from jobs.lever.co/<company>)
+  "type": "json",
+  "request": { "url": "https://api.lever.co/v0/postings/{{company}}?mode=json" },
+  "items": "$",
+  "fields": {
+    "id": "id",
+    "title": "text",
+    "location": "categories.location",
+    "department": "categories.team",
+    "url": "hostedUrl",
+    "posted": { "path": "createdAt", "transform": "epochMs" }
+  }
+}

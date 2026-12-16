@@ -1,0 +1,14 @@
+{
+  // Example of a fully custom HTML template (no preset): CSS selectors against server-rendered HTML.
+  "name": "HN Jobs",
+  "company": "Hacker News (YC companies)",
+  "type": "html",
+  "request": { "url": "https://news.ycombinator.com/jobs" },
+  "items": "tr.athing",
+  "pagination": { "nextSelector": "a.morelink", "maxPages": 5, "delayMs": 1000 },
+  "fields": {
+    "id": { "path": "", "attr": "id" },
+    "title": ".titleline > a",
+    "url": { "path": ".titleline > a", "attr": "href" }
+  }
+}

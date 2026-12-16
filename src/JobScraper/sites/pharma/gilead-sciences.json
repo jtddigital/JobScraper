@@ -1,0 +1,11 @@
+// Careers: gilead.com  (workday, ~360 openings when added 2026-12-15)
+{
+  "name": "Gilead Sciences",
+  "company": "Gilead Sciences",
+  "preset": "workday",
+  "vars": {
+    "tenant": "gilead",
+    "wd": "wd1",
+    "site": "gileadcareers"
+  }
+}

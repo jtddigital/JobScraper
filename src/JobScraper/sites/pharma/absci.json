@@ -1,0 +1,9 @@
+// Careers: absci.com  (ashby, ~5 openings when added 2026-12-15)
+{
+  "name": "Absci",
+  "company": "Absci",
+  "preset": "ashby",
+  "vars": {
+    "board": "absci"
+  }
+}

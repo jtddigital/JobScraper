@@ -1,0 +1,9 @@
+// Careers: slatemedicines.com (formerly Fulcrum Therapeutics; fulcrumtx.com now shows Slate)  (workable, ~5 openings when added 2026-12-15)
+{
+  "name": "Slate Medicines",
+  "company": "Slate Medicines",
+  "preset": "workable",
+  "vars": {
+    "account": "slate-medicines"
+  }
+}

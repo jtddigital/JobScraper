@@ -1,0 +1,9 @@
+// Careers: alumis.com  (greenhouse, ~3 openings when added 2026-12-15)
+{
+  "name": "Alumis",
+  "company": "Alumis",
+  "preset": "greenhouse",
+  "vars": {
+    "board": "alumis"
+  }
+}

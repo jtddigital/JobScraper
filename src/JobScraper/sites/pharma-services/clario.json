@@ -1,0 +1,11 @@
+// Careers: clario.com  (workday, ~41 openings when added 2026-12-15)
+{
+  "name": "Clario",
+  "company": "Clario",
+  "preset": "workday",
+  "vars": {
+    "tenant": "clarioclinical",
+    "wd": "wd1",
+    "site": "clarioclinical_careers"
+  }
+}

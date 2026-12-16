@@ -1,0 +1,10 @@
+// Careers: grifols.com  (successfactors, ~912 openings when added 2026-12-15)
+{
+  "name": "Grifols",
+  "company": "Grifols",
+  "preset": "successfactors",
+  "vars": {
+    "host": "jobsearch.grifols.com"
+  },
+  "intervalMinutes": 180
+}

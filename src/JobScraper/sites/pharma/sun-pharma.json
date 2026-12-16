@@ -1,0 +1,9 @@
+// Careers: sunpharma.com  (successfactors, ~272 openings when added 2026-12-15)
+{
+  "name": "Sun Pharma",
+  "company": "Sun Pharma",
+  "preset": "successfactors",
+  "vars": {
+    "host": "careers.sunpharma.com"
+  }
+}

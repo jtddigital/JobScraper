@@ -1,0 +1,9 @@
+// Careers: asimov.com  (ashby, ~9 openings when added 2026-12-15)
+{
+  "name": "Asimov",
+  "company": "Asimov",
+  "preset": "ashby",
+  "vars": {
+    "board": "asimov"
+  }
+}

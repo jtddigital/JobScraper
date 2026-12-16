@@ -1,0 +1,9 @@
+// Careers: grunenthal.com  (successfactors, ~41 openings when added 2026-12-15)
+{
+  "name": "Grunenthal",
+  "company": "Grunenthal",
+  "preset": "successfactors",
+  "vars": {
+    "host": "careers.grunenthal.com"
+  }
+}

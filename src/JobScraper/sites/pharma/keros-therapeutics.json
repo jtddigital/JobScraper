@@ -1,0 +1,9 @@
+// Careers: kerostx.com  (greenhouse, ~8 openings when added 2026-12-15)
+{
+  "name": "Keros Therapeutics",
+  "company": "Keros Therapeutics",
+  "preset": "greenhouse",
+  "vars": {
+    "board": "keros"
+  }
+}

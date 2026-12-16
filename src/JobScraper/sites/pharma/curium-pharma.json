@@ -1,0 +1,9 @@
+// Careers: curiumpharma.com  (successfactors, ~100 openings when added 2026-12-15)
+{
+  "name": "Curium Pharma",
+  "company": "Curium Pharma",
+  "preset": "successfactors",
+  "vars": {
+    "host": "careers.curiumpharma.com"
+  }
+}

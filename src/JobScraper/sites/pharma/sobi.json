@@ -1,0 +1,9 @@
+// Careers: sobi.com  (smartrecruiters, ~83 openings when added 2026-12-15)
+{
+  "name": "Sobi",
+  "company": "Sobi",
+  "preset": "smartrecruiters",
+  "vars": {
+    "company": "sobi"
+  }
+}

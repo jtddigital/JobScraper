@@ -1,0 +1,9 @@
+// Careers: amylyx.com  (greenhouse, ~43 openings when added 2026-12-15)
+{
+  "name": "Amylyx Pharmaceuticals",
+  "company": "Amylyx Pharmaceuticals",
+  "preset": "greenhouse",
+  "vars": {
+    "board": "amylyx"
+  }
+}

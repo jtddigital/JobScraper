@@ -1,0 +1,23 @@
+{
+  // Radancy / TalentBrew career sites (jobs.example.com/search-jobs, links like /job/<city>/<title>/<org>/<id>).
+  // Uses the site's results endpoint, which returns 100 jobs per call as HTML inside JSON. Site needs vars: host.
+  "type": "html",
+  "request": {
+    "url": "https://{{host}}/search-jobs/results?ActiveFacetID=0&CurrentPage=${page}&RecordsPerPage=${pageSize}&Distance=50&RadiusUnitType=0&ShowRadius=False&IsPagination=False&SearchResultsModuleName=Search+Results&SearchFiltersModuleName=Search+Filters&SortCriteria=0&SortDirection=0&SearchType=5",
+    "headers": { "Accept": "application/json", "X-Requested-With": "XMLHttpRequest" }
+  },
+  "contentPath": "results",
+  "items": "#search-results-list a[data-job-id]",
+  "pagination": { "pageSize": 100, "maxPages": 30, "delayMs": 750 },
+  "fields": {
+    "id": { "path": "", "attr": "data-job-id" },
+    "title": "h2, .title, .job-title",
+    "location": ".location, .job-location",
+    "department": { "path": ".category", "regex": "Category:\\s*(.+)" },
+    "url": { "path": "", "attr": "href" }
+  },
+  // The results list has no dates; each job page has schema.org JobPosting markup with datePosted.
+  "detail": { "type": "jsonld", "when": { "posted": "^$" }, "fields": { "posted": "datePosted" } },
+  // For AI analysis: the job page's JobPosting markup holds only an application notice; the description is in the page.
+  "posting": { "type": "html", "path": ".job-description, .ats-description" }
+}

@@ -1,0 +1,9 @@
+// Careers: uniqure.com  (greenhouse, ~31 openings when added 2026-12-15)
+{
+  "name": "uniQure",
+  "company": "uniQure",
+  "preset": "greenhouse",
+  "vars": {
+    "board": "uniqurebiopharmabv"
+  }
+}

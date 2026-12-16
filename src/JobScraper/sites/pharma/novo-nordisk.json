@@ -1,0 +1,15 @@
+// Careers: novonordisk.com/careers/find-a-job.html. One-off template: the site's own search API returns every job in one call.
+{
+  "name": "Novo Nordisk",
+  "company": "Novo Nordisk",
+  "type": "json",
+  "request": { "url": "https://www.novonordisk.com/bin/nncorp/careersearch?keyword=&category=&country=&locale=en" },
+  "items": "data.jobs",
+  "fields": {
+    "id": "jobId",
+    "title": "jobTitle",
+    "location": "jobLocationLabel",
+    "department": "jobCategory.label",
+    "url": { "path": "jobId", "format": "https://www.novonordisk.com/content/nncorp/global/en/careers/find-a-job/job-ad.{0}.html" }
+  }
+}

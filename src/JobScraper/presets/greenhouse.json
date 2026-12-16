@@ -1,0 +1,16 @@
+{
+  // Greenhouse public job board API. Site needs: vars.board  (from boards.greenhouse.io/<board>)
+  "type": "json",
+  "request": { "url": "https://boards-api.greenhouse.io/v1/boards/{{board}}/jobs?content=true" },
+  "items": "jobs",
+  "fields": {
+    "id": "id",
+    "title": "title",
+    "location": "location.name",
+    "department": "departments[*].name",
+    "url": "absolute_url",
+    "posted": { "path": "first_published", "transform": "date" }
+  },
+  // For AI analysis: absolute_url often points at the company's own (JavaScript) careers page, so read the posting from the API.
+  "posting": { "url": "https://boards-api.greenhouse.io/v1/boards/{{board}}/jobs/${id}", "type": "json", "path": "content" }
+}

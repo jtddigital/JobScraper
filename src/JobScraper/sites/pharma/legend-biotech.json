@@ -1,0 +1,9 @@
+// Careers: legendbiotech.com  (greenhouse, ~94 openings when added 2026-12-15)
+{
+  "name": "Legend Biotech",
+  "company": "Legend Biotech",
+  "preset": "greenhouse",
+  "vars": {
+    "board": "legendcareers"
+  }
+}

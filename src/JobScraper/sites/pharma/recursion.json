@@ -1,0 +1,9 @@
+// Careers: recursion.com  (greenhouse, ~26 openings when added 2026-12-15)
+{
+  "name": "Recursion",
+  "company": "Recursion",
+  "preset": "greenhouse",
+  "vars": {
+    "board": "recursionpharmaceuticals"
+  }
+}

@@ -1,0 +1,26 @@
+<Project Sdk="Microsoft.NET.Sdk.Worker">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <UserSecretsId>dotnet-JobScraper-f4c1bd00-d19f-4f89-b96e-fdb2738b8c35</UserSecretsId>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- The web UI (Kestrel, minimal APIs, static files) without switching to the Web SDK's file conventions. -->
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="AngleSharp" Version="1.11.1" />
+    <PackageReference Include="Anthropic" Version="13.21.0" />
+    <PackageReference Include="Microsoft.Extensions.Hosting" Version="10.0.11" />
+    <PackageReference Include="Microsoft.Extensions.Hosting.WindowsServices" Version="10.0.11" />
+    <PackageReference Include="Microsoft.Extensions.Http" Version="10.0.11" />
+  </ItemGroup>
+  <!-- Ship templates next to the exe; when running as a Windows Service the content root is the install folder. -->
+  <ItemGroup>
+    <None Include="sites\**\*.json;presets\**\*.json;wwwroot\**\*" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>

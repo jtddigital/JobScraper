@@ -1,0 +1,11 @@
+// Careers: menarini.com  (workday, ~118 openings when added 2026-12-15)
+{
+  "name": "Menarini",
+  "company": "Menarini",
+  "preset": "workday",
+  "vars": {
+    "tenant": "menarini",
+    "wd": "wd103",
+    "site": "Menarini_Global_Careers"
+  }
+}

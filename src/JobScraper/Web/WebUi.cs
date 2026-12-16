@@ -1,0 +1,299 @@
+using JobScraper.Automation;
+using JobScraper.Matching;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Routing;
+
+namespace JobScraper.Web;
+
+/// <summary>Settings for the web UI (appsettings.json, section "Ui").</summary>
+public sealed class UiOptions
+{
+    public const string Section = "Ui";
+
+    public bool Enabled { get; set; } = true;
+
+    /// <summary>Where to listen. Keep it on localhost: the UI has no login, it is meant for this machine only.</summary>
+    public string Url { get; set; } = "http://localhost:5080";
+}
+
+public sealed record ShortListRequest(string[] Keys, bool On);
+
+/// <summary>
+/// <c>kind</c> is "titles" (screen titles) or "analyze". <c>Keys</c> picks specific jobs to analyze. <c>OnlyNew</c> skips
+/// jobs with results from an earlier version of the resume or context.
+/// </summary>
+public sealed record AiRequest(string Kind, string? Site, int? Days, int? Limit, bool Redo, string[]? Keys, bool OnlyNew = false);
+
+/// <summary>New context text; <c>BaseSha</c> is the version the editor started from (to tell when the file changed meanwhile).</summary>
+public sealed record ContextSaveRequest(string? Text, string? BaseSha);
+
+public sealed record RestoreRequest(string Id);
+
+/// <summary>The web UI: a static page (wwwroot) plus a small JSON API over the jobs CSV and the AI runner.</summary>
+public static class WebUi
+{
+    /// <summary>Header the page sends with every change; other websites cannot add it to a request without a CORS grant.</summary>
+    private const string CsrfHeader = "X-JobScraper";
+
+    public static void Map(WebApplication app)
+    {
+        app.Use(LocalOnly);
+        app.UseDefaultFiles();
+        app.UseStaticFiles();
+
+        var api = app.MapGroup("/api");
+
+        api.MapGet("/stats", (JobBoard board) => Results.Ok(board.Stats()));
+        api.MapGet("/scraper", (ScraperStatus status) => Results.Ok(status.ToDto()));
+        if (Environment.GetEnvironmentVariable("JOBSCRAPER_DIAG") == "1")
+            api.MapGet("/debug/memory", (bool? collect) =>
+            {
+                if (collect == true)
+                {
+                    System.Runtime.GCSettings.LargeObjectHeapCompactionMode = System.Runtime.GCLargeObjectHeapCompactionMode.CompactOnce;
+                    GC.Collect(2, GCCollectionMode.Aggressive, blocking: true, compacting: true);
+                }
+                return Results.Ok(ScraperStatus.Memory());
+            });
+        api.MapGet("/sites", (JobBoard board) => Results.Ok(board.Sites()));
+        api.MapGet("/jobs", (JobBoard board, [AsParameters] JobQuery q) =>
+        {
+            var (total, items) = board.Query(q);
+            return Results.Ok(new { total, page = Math.Max(1, q.Page ?? 1), pageSize = Math.Clamp(q.PageSize ?? 50, 1, 500), items });
+        });
+        api.MapGet("/job", (JobBoard board, string key) => board.Detail(key) is { } d ? Results.Ok(d) : Results.NotFound());
+
+        api.MapPost("/shortlist", (JobBoard board, ShortListRequest req) =>
+        {
+            try
+            {
+                return Results.Ok(new { changed = board.SetShortList(req.Keys, req.On) });
+            }
+            catch (IOException)
+            {
+                return Results.Conflict(new { error = "jobs.csv is open in another program (Excel?). Close it and try again." });
+            }
+        });
+
+        api.MapGet("/ai/profile", (AiRunner runner) =>
+        {
+            try
+            {
+                var s = runner.Open();
+                return Results.Ok(new
+                {
+                    ready = true, resume = s.Profile.Resume.FileName, context = s.Profile.Context?.FileName,
+                    titleModel = s.Options.TitleModel, model = s.Options.Model,
+                });
+            }
+            catch (AiSetupException ex)
+            {
+                return Results.Ok(new { ready = false, error = ex.Message });
+            }
+        });
+
+        // What a run would do and cost; nothing is sent.
+        api.MapPost("/ai/plan", (AiRunner runner, AiRequest req) => Plan(runner, req, (_, summary) => Results.Ok(summary), alternatives: true));
+
+        api.MapPost("/ai/run", (AiRunner runner, AiTaskManager tasks, AutoScreener screener, AiRequest req) => Plan(runner, req, (plan, summary) =>
+        {
+            if (summary.Items == 0) return Results.BadRequest(new { error = "Nothing to do: everything selected already has results." });
+            if (screener.Running)
+                return Results.Conflict(new { error = "New titles are being screened automatically right now. Try again in a minute." });
+            try
+            {
+                var task = plan switch
+                {
+                    (AiSession s, TitlePlan p) => tasks.Start("titles", $"Screening {p.Titles.Count:N0} titles",
+                        (t, ct) => runner.ScreenTitlesAsync(s, p, t, ct)),
+                    (AiSession s, AnalysisPlan p) => tasks.Start("analyze", p.Jobs.Count == 1 ? $"Analyzing {p.Jobs[0].Title}" : $"Analyzing {p.Jobs.Count} jobs",
+                        (t, ct) => runner.AnalyzeAsync(s, p, t, ct)),
+                    _ => throw new InvalidOperationException(),
+                };
+                return Results.Ok(task.ToDto());
+            }
+            catch (InvalidOperationException ex)
+            {
+                return Results.Conflict(new { error = ex.Message });
+            }
+        }));
+
+        api.MapGet("/ai/task", (AiTaskManager tasks) => tasks.Current is { } t ? Results.Ok(t.ToDto()) : Results.Ok(new { state = "idle" }));
+
+        // What happens when new jobs are found: automatic title screening and webhook notifications.
+        api.MapGet("/automation", (AutomationStore store, AutoScreener screener, JobNotifier notifier) =>
+            Results.Ok(AutomationState(store, screener, notifier)));
+        api.MapPost("/automation", (AutomationStore store, AutoScreener screener, JobNotifier notifier, AutomationSettings req) =>
+        {
+            try
+            {
+                store.Save(req);
+            }
+            catch (SettingsException ex)
+            {
+                return Results.BadRequest(new { error = ex.Message });
+            }
+            catch (IOException ex)
+            {
+                return Results.Conflict(new { error = $"Couldn't save {Path.GetFileName(store.FilePath)}: {ex.Message}" });
+            }
+            return Results.Ok(AutomationState(store, screener, notifier));
+        });
+        api.MapPost("/automation/preview", (JobNotifier notifier, WebhookSettings req) => Results.Ok(notifier.Preview(req, 7)));
+        api.MapPost("/automation/test", async (JobNotifier notifier, WebhookSettings req, CancellationToken ct) =>
+        {
+            var (ok, message) = await notifier.SendTestAsync(req, ct);
+            return Results.Ok(new { ok, message });
+        });
+
+        // The resume and context files, with their version history.
+        var profile = api.MapGroup("/profile");
+        profile.MapGet("", (ProfileFiles files) => Guard(() => Results.Ok(new
+        {
+            resume = files.State(ProfileFiles.Resume), context = files.State(ProfileFiles.Context),
+            maxResumeBytes = ProfileFiles.MaxResumeBytes, maxContextChars = ProfileFiles.MaxContextChars,
+        })));
+        profile.MapPost("/resume", async (HttpRequest request, ProfileFiles files, string name, CancellationToken ct) =>
+        {
+            // The page sends the file itself as the body (not a form), with its name in the query string.
+            var bytes = request.ContentLength > ProfileFiles.MaxResumeBytes ? null : await ReadBody(request, ProfileFiles.MaxResumeBytes, ct);
+            return bytes is null
+                ? Results.Json(new { error = $"That file is too big; the limit is {ProfileFiles.MaxResumeBytes / 1048576} MB." }, statusCode: StatusCodes.Status413PayloadTooLarge)
+                : Guard(() => Results.Ok(files.SaveResume(name, bytes)));
+        });
+        profile.MapPost("/context", (ProfileFiles files, ContextSaveRequest req) => Guard(() => Results.Ok(files.SaveContext(req.Text ?? "", req.BaseSha))));
+        profile.MapGet("/context/example", (ProfileFiles files) => Guard(() => Results.Ok(new { text = files.ContextExample() })));
+        profile.MapPost("/{kind}/restore", (ProfileFiles files, string kind, RestoreRequest req) =>
+            ProfileFiles.IsKind(kind) ? Guard(() => Results.Ok(files.Restore(kind, req.Id))) : Results.NotFound());
+        profile.MapGet("/{kind}/versions/{id}/text", (ProfileFiles files, string kind, string id) =>
+            files.Find(kind, id) is { } f ? Guard(() => Results.Ok(new { text = ProfileFiles.TextOf(f.Version, f.Path) })) : Results.NotFound());
+        profile.MapGet("/{kind}/versions/{id}/file", (ProfileFiles files, string kind, string id) =>
+            files.Find(kind, id) is { } f ? Results.File(f.Path, ContentType(f.Version.Extension), f.Version.FileName) : Results.NotFound());
+        api.MapPost("/ai/cancel", (AiTaskManager tasks) =>
+        {
+            tasks.Current?.Cancel.Cancel();
+            return Results.Ok(new { cancelled = tasks.Current is { State: "running" } });
+        });
+    }
+
+    /// <summary>The same run limited to jobs without results from an earlier version of the resume or context.</summary>
+    private sealed record PlanOption(int Items, int Requests, double? LowUsd, double? HighUsd, string[] Sample);
+
+    /// <summary><c>Earlier</c>: planned items with results from an earlier version of the resume or context.</summary>
+    private sealed record PlanSummary(string Kind, int Items, int Requests, int Candidates, string Model, string Effort,
+        double? LowUsd, double? HighUsd, string[] Sample, int Earlier, PlanOption? OnlyNew);
+
+    private static IResult Plan(AiRunner runner, AiRequest req, Func<(AiSession, object), PlanSummary, IResult> then, bool alternatives = false)
+    {
+        AiSession s;
+        try
+        {
+            s = runner.Open();
+        }
+        catch (AiSetupException ex)
+        {
+            return Results.BadRequest(new { error = ex.Message });
+        }
+
+        var filter = new AiFilter(req.Site, req.Days, req.Keys, req.OnlyNew);
+        // After the resume or context changes, offer to do only the jobs that have no results yet.
+        var offer = alternatives && !req.Redo && !req.OnlyNew;
+        switch (req.Kind)
+        {
+            case "titles":
+            {
+                var p = runner.PlanTitles(s, filter, req.Redo, req.Limit);
+                var e = p.Estimate;
+                var onlyNew = offer && p.Earlier > 0 ? runner.PlanTitles(s, filter with { OnlyNew = true }, false, req.Limit) : null;
+                return then((s, p), new PlanSummary("titles", p.Titles.Count, e.Requests, p.Titles.Count, e.Model, e.Effort, e.LowUsd, e.HighUsd,
+                    [.. p.Titles.Take(8)], p.Earlier, onlyNew is null ? null
+                        : new PlanOption(onlyNew.Titles.Count, onlyNew.Estimate.Requests, onlyNew.Estimate.LowUsd, onlyNew.Estimate.HighUsd, [.. onlyNew.Titles.Take(8)])));
+            }
+            case "analyze":
+            {
+                var p = runner.PlanAnalysis(s, filter, req.Redo, req.Limit);
+                var e = p.Estimate;
+                var onlyNew = offer && p.Earlier > 0 ? runner.PlanAnalysis(s, filter with { OnlyNew = true }, false, req.Limit) : null;
+                return then((s, p), new PlanSummary("analyze", p.Jobs.Count, e.Requests, p.Candidates, e.Model, e.Effort, e.LowUsd, e.HighUsd,
+                    [.. p.Jobs.Take(8).Select(j => $"{j.Site}: {j.Title}")], p.Earlier, onlyNew is null ? null
+                        : new PlanOption(onlyNew.Jobs.Count, onlyNew.Estimate.Requests, onlyNew.Estimate.LowUsd, onlyNew.Estimate.HighUsd,
+                            [.. onlyNew.Jobs.Take(8).Select(j => $"{j.Site}: {j.Title}")])));
+            }
+            default:
+                return Results.BadRequest(new { error = $"Unknown kind '{req.Kind}'." });
+        }
+    }
+
+    private static object AutomationState(AutomationStore store, AutoScreener screener, JobNotifier notifier) => new
+    {
+        settings = store.Current, autoScreen = screener.Status(), webhook = notifier.Status(), maxSingle = JobNotifier.MaxSingle,
+    };
+
+    private static IResult Guard(Func<IResult> action)
+    {
+        try
+        {
+            return action();
+        }
+        catch (ProfileException ex)
+        {
+            return Results.BadRequest(new { error = ex.Message });
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
+        {
+            return Results.Conflict(new { error = $"Couldn't read or write the file: {ex.Message}" });
+        }
+    }
+
+    /// <summary>The request body, or null when it's longer than <paramref name="max"/> bytes.</summary>
+    private static async Task<byte[]?> ReadBody(HttpRequest request, long max, CancellationToken ct)
+    {
+        using var body = new MemoryStream();
+        var buffer = new byte[81920];
+        int read;
+        while ((read = await request.Body.ReadAsync(buffer, ct)) > 0)
+        {
+            if (body.Length + read > max) return null;
+            body.Write(buffer, 0, read);
+        }
+        return body.ToArray();
+    }
+
+    private static string ContentType(string extension) => extension switch
+    {
+        ".pdf" => "application/pdf",
+        ".docx" => "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        ".md" => "text/markdown; charset=utf-8",
+        ".txt" => "text/plain; charset=utf-8",
+        _ => "application/octet-stream",
+    };
+
+    /// <summary>
+    /// The UI has no login, so it only serves this machine: the Host header must name localhost (defeats DNS rebinding),
+    /// and changes must carry the page's own header and come from the same origin (defeats other sites posting to it).
+    /// </summary>
+    private static async Task LocalOnly(HttpContext ctx, Func<Task> next)
+    {
+        var host = ctx.Request.Host.Host;
+        if (host is not ("localhost" or "127.0.0.1" or "[::1]" or "::1"))
+        {
+            ctx.Response.StatusCode = StatusCodes.Status400BadRequest;
+            await ctx.Response.WriteAsync("This UI only answers requests for localhost.");
+            return;
+        }
+        if (!HttpMethods.IsGet(ctx.Request.Method) && !HttpMethods.IsHead(ctx.Request.Method))
+        {
+            var site = ctx.Request.Headers["Sec-Fetch-Site"].ToString();
+            if (ctx.Request.Headers[CsrfHeader] != "1" || site is not ("" or "same-origin" or "none"))
+            {
+                ctx.Response.StatusCode = StatusCodes.Status403Forbidden;
+                await ctx.Response.WriteAsync("Changes are only accepted from the JobScraper page itself.");
+                return;
+            }
+        }
+        ctx.Response.Headers.XContentTypeOptions = "nosniff";
+        if (ctx.Request.Path.StartsWithSegments("/api")) ctx.Response.Headers.CacheControl = "no-store";
+        await next();
+    }
+}

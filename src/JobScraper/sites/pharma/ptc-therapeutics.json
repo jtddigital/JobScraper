@@ -1,0 +1,11 @@
+// Careers: ptcbio.com  (workday, ~30 openings when added 2026-12-15)
+{
+  "name": "PTC Therapeutics",
+  "company": "PTC Therapeutics",
+  "preset": "workday",
+  "vars": {
+    "tenant": "ptcbio",
+    "wd": "wd5",
+    "site": "PTC_Careers"
+  }
+}

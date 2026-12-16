@@ -1,0 +1,9 @@
+// Careers: oruka.com  (greenhouse, ~10 openings when added 2026-12-15)
+{
+  "name": "Oruka Therapeutics",
+  "company": "Oruka Therapeutics",
+  "preset": "greenhouse",
+  "vars": {
+    "board": "oruka"
+  }
+}

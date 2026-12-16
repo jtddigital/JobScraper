@@ -1,0 +1,9 @@
+// Careers: mammoth.bio  (lever, ~3 openings when added 2026-12-15)
+{
+  "name": "Mammoth Biosciences",
+  "company": "Mammoth Biosciences",
+  "preset": "lever",
+  "vars": {
+    "company": "mammothbiosci"
+  }
+}

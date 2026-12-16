@@ -1,0 +1,9 @@
+// Careers: servier.com  (successfactors, ~288 openings when added 2026-12-15)
+{
+  "name": "Servier",
+  "company": "Servier",
+  "preset": "successfactors",
+  "vars": {
+    "host": "jobs.servier.com"
+  }
+}

@@ -1,0 +1,11 @@
+// Careers: elanco.com  (workday, ~357 openings when added 2026-12-15)
+{
+  "name": "Elanco",
+  "company": "Elanco",
+  "preset": "workday",
+  "vars": {
+    "tenant": "elanco",
+    "wd": "wd5",
+    "site": "External_Career"
+  }
+}

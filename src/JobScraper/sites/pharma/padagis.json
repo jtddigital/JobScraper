@@ -1,0 +1,10 @@
+// Careers: padagis.com  (ukg, ~22 openings when added 2026-12-15)
+{
+  "name": "Padagis",
+  "company": "Padagis",
+  "preset": "ukg",
+  "vars": {
+    "tenant": "PER1023PEPHA",
+    "board": "82c77fda-c725-4662-91ed-1bf88f3c185c"
+  }
+}

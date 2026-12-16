@@ -1,0 +1,10 @@
+// Careers: advarra.com  (ukg, ~24 openings when added 2026-12-15)
+{
+  "name": "Advarra",
+  "company": "Advarra",
+  "preset": "ukg",
+  "vars": {
+    "tenant": "ADV1023AVR",
+    "board": "6051d363-03fe-4650-945e-f836306a8388"
+  }
+}

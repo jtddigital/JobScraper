@@ -1,0 +1,11 @@
+// Careers: ferring.com  (workday, ~83 openings when added 2026-12-15)
+{
+  "name": "Ferring Pharmaceuticals",
+  "company": "Ferring Pharmaceuticals",
+  "preset": "workday",
+  "vars": {
+    "tenant": "ferring",
+    "wd": "wd3",
+    "site": "Ferring"
+  }
+}

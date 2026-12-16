@@ -1,0 +1,12 @@
+// Careers: genmab.com  (phenom, ~204 openings when added 2026-12-15)
+{
+  "name": "Genmab",
+  "company": "Genmab",
+  "preset": "phenom",
+  "vars": {
+    "host": "careers.genmab.com",
+    "refNum": "GEZGENUS",
+    "country": "global",
+    "lang": "en"
+  }
+}

@@ -1,0 +1,11 @@
+// Careers: zoetis.com  (workday, ~170 openings when added 2026-12-15)
+{
+  "name": "Zoetis",
+  "company": "Zoetis",
+  "preset": "workday",
+  "vars": {
+    "tenant": "zoetis",
+    "wd": "wd5",
+    "site": "zoetis"
+  }
+}

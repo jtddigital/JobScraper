@@ -1,0 +1,11 @@
+// Careers: biogen.com  (workday, ~249 openings when added 2026-12-15)
+{
+  "name": "Biogen",
+  "company": "Biogen",
+  "preset": "workday",
+  "vars": {
+    "tenant": "biibhr",
+    "wd": "wd3",
+    "site": "external"
+  }
+}

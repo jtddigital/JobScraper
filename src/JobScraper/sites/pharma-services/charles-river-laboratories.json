@@ -1,0 +1,9 @@
+// Careers: criver.com  (successfactors, ~341 openings when added 2026-12-15)
+{
+  "name": "Charles River Laboratories",
+  "company": "Charles River Laboratories",
+  "preset": "successfactors",
+  "vars": {
+    "host": "careers.criver.com"
+  }
+}

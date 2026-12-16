@@ -1,0 +1,9 @@
+// Careers: discmedicine.com  (greenhouse, ~26 openings when added 2026-12-15)
+{
+  "name": "Disc Medicine",
+  "company": "Disc Medicine",
+  "preset": "greenhouse",
+  "vars": {
+    "board": "discmedicine"
+  }
+}

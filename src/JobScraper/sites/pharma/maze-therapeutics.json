@@ -1,0 +1,9 @@
+// Careers: mazetx.com  (greenhouse, ~11 openings when added 2026-12-15)
+{
+  "name": "Maze Therapeutics",
+  "company": "Maze Therapeutics",
+  "preset": "greenhouse",
+  "vars": {
+    "board": "mazetherapeutics"
+  }
+}

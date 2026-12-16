@@ -1,0 +1,11 @@
+// Careers: ideayabio.com  (workday, ~14 openings when added 2026-12-15)
+{
+  "name": "IDEAYA Biosciences",
+  "company": "IDEAYA Biosciences",
+  "preset": "workday",
+  "vars": {
+    "tenant": "ideayabio",
+    "wd": "wd501",
+    "site": "External"
+  }
+}

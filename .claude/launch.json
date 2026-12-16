@@ -1,0 +1,11 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "jobscraper",
+      "runtimeExecutable": "dotnet",
+      "runtimeArgs": ["run", "--project", "src/JobScraper"],
+      "port": 5080
+    }
+  ]
+}

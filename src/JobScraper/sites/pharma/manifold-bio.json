@@ -1,0 +1,9 @@
+// Careers: manifold.bio  (greenhouse, ~14 openings when added 2026-12-15)
+{
+  "name": "Manifold Bio",
+  "company": "Manifold Bio",
+  "preset": "greenhouse",
+  "vars": {
+    "board": "manifoldbio"
+  }
+}

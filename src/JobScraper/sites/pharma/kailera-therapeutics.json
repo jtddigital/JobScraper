@@ -1,0 +1,9 @@
+// Careers: kailera.com  (greenhouse, ~28 openings when added 2026-12-15)
+{
+  "name": "Kailera Therapeutics",
+  "company": "Kailera Therapeutics",
+  "preset": "greenhouse",
+  "vars": {
+    "board": "kailera"
+  }
+}

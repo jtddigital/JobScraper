@@ -1,0 +1,9 @@
+// Careers: cellarity.com  (greenhouse, ~1 openings when added 2026-12-15)
+{
+  "name": "Cellarity",
+  "company": "Cellarity",
+  "preset": "greenhouse",
+  "vars": {
+    "board": "cellarity"
+  }
+}

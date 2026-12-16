@@ -1,0 +1,9 @@
+// Careers: generatebiomedicines.com  (greenhouse, ~15 openings when added 2026-12-15)
+{
+  "name": "Generate Biomedicines",
+  "company": "Generate Biomedicines",
+  "preset": "greenhouse",
+  "vars": {
+    "board": "generatebiomedicines"
+  }
+}

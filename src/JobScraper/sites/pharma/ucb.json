@@ -1,0 +1,2 @@
+// Careers: careers.ucb.com
+{ "name": "UCB", "company": "UCB", "preset": "phenom", "vars": { "host": "careers.ucb.com", "refNum": "UCB1GLOBAL", "country": "global", "lang": "en" } }

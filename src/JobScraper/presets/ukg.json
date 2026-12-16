@@ -1,0 +1,23 @@
+{
+  // UKG Pro / UltiPro recruiting (recruiting.ultipro.com/<tenant>/JobBoard/<board-guid>/). Site needs vars: host, tenant, board.
+  "type": "json",
+  "vars": { "host": "recruiting.ultipro.com" },
+  "request": {
+    "method": "POST",
+    "url": "https://{{host}}/{{tenant}}/JobBoard/{{board}}/JobBoardView/LoadSearchResults",
+    "headers": { "Accept": "application/json" },
+    "body": { "opportunitySearch": { "Top": "${pageSize}", "Skip": "${offset}", "QueryString": "", "OrderBy": [], "Filters": [] }, "matchCriteria": {} }
+  },
+  "items": "opportunities",
+  "pagination": { "pageSize": 50, "maxPages": 40, "total": "totalCount" },
+  "fields": {
+    "id": "Id",
+    "title": "Title",
+    "location": "Locations[0].Address.City + Locations[0].Address.State.Code + Locations[0].Address.Country.Code",
+    "department": "JobCategoryName",
+    "url": { "path": "Id", "format": "https://{{host}}/{{tenant}}/JobBoard/{{board}}/OpportunityDetail?opportunityId={0}" },
+    "posted": "PostedDate"
+  },
+  // For AI analysis: the job page is a script app; the job (with its HTML description) is embedded as JSON.
+  "posting": { "type": "json", "contentRegex": "CandidateOpportunityDetail\\((\\{.*?\\})\\);", "path": "Description" }
+}

@@ -1,0 +1,11 @@
+// Careers: novavax.com  (workday, ~6 openings when added 2026-12-15)
+{
+  "name": "Novavax",
+  "company": "Novavax",
+  "preset": "workday",
+  "vars": {
+    "tenant": "novavax",
+    "wd": "wd1",
+    "site": "Careers"
+  }
+}

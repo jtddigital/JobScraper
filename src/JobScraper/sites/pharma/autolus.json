@@ -1,0 +1,11 @@
+// Careers: autolus.com  (workday, ~12 openings when added 2026-12-15)
+{
+  "name": "Autolus",
+  "company": "Autolus",
+  "preset": "workday",
+  "vars": {
+    "tenant": "autolus",
+    "wd": "wd103",
+    "site": "External"
+  }
+}

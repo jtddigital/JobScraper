@@ -1,0 +1,9 @@
+// Careers: strandtx.com  (greenhouse, ~8 openings when added 2026-12-15)
+{
+  "name": "Strand Therapeutics",
+  "company": "Strand Therapeutics",
+  "preset": "greenhouse",
+  "vars": {
+    "board": "strandtherapeutics"
+  }
+}

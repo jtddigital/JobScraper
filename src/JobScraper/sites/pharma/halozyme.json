@@ -1,0 +1,11 @@
+// Careers: halozyme.com  (workday, ~16 openings when added 2026-12-15)
+{
+  "name": "Halozyme",
+  "company": "Halozyme",
+  "preset": "workday",
+  "vars": {
+    "tenant": "halozyme",
+    "wd": "wd115",
+    "site": "halozymecareers"
+  }
+}

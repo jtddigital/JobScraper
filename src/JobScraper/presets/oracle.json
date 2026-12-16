@@ -1,0 +1,21 @@
+{
+  // Oracle Recruiting Cloud (<host>/hcmUI/CandidateExperience/en/sites/<site>). Site needs vars: host (…oraclecloud.com), site (e.g. CX_1).
+  "type": "json",
+  "request": { "url": "https://{{host}}/hcmRestApi/resources/latest/recruitingCEJobRequisitions?onlyData=true&expand=requisitionList&finder=findReqs;siteNumber={{site}},limit=${pageSize},offset=${offset},sortBy=POSTING_DATES_DESC" },
+  "items": "items[0].requisitionList",
+  "pagination": { "pageSize": 25, "maxPages": 80, "total": "items[0].TotalJobsCount" },
+  "fields": {
+    "id": "Id",
+    "title": "Title",
+    "location": "PrimaryLocation",
+    "department": "Department|JobFamily",
+    "url": { "path": "Id", "format": "https://{{host}}/hcmUI/CandidateExperience/en/sites/{{site}}/job/{0}" },
+    "posted": "PostedDate"
+  },
+  // For AI analysis: the job page is a script app; the requisition details endpoint has the description.
+  "posting": {
+    "url": "https://{{host}}/hcmRestApi/resources/latest/recruitingCEJobRequisitionDetails?expand=all&onlyData=true&finder=ById;Id=%22${id}%22,siteNumber={{site}}",
+    "type": "json",
+    "path": "items[0].ExternalDescriptionStr + items[0].ExternalResponsibilitiesStr + items[0].ExternalQualificationsStr"
+  }
+}

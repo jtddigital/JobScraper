@@ -1,0 +1,9 @@
+// Careers: jadebiosciences.com  (greenhouse, ~4 openings when added 2026-12-15)
+{
+  "name": "Jade Biosciences",
+  "company": "Jade Biosciences",
+  "preset": "greenhouse",
+  "vars": {
+    "board": "jadebiosciences"
+  }
+}

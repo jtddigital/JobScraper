@@ -1,0 +1,9 @@
+// Careers: revmed.com  (greenhouse, ~328 openings when added 2026-12-15)
+{
+  "name": "Revolution Medicines",
+  "company": "Revolution Medicines",
+  "preset": "greenhouse",
+  "vars": {
+    "board": "revolutionmedicines"
+  }
+}

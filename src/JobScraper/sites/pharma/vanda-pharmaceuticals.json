@@ -1,0 +1,10 @@
+// Careers: vandapharma.com  (ukg, ~76 openings when added 2026-12-15)
+{
+  "name": "Vanda Pharmaceuticals",
+  "company": "Vanda Pharmaceuticals",
+  "preset": "ukg",
+  "vars": {
+    "tenant": "VAN1011VANP",
+    "board": "71a647a6-b80b-48a6-b60f-7159443cfd30"
+  }
+}

@@ -1,0 +1,9 @@
+{
+  "name": "Bosch",
+  "company": "Bosch",
+  "preset": "smartrecruiters",
+  "vars": { "company": "BoschGroup" },
+  // Any preset value can be overridden; Bosch has ~5000 postings, so only keep the software ones.
+  "pagination": { "maxPages": 60 },
+  "filters": { "titleInclude": ["software", "developer"] }
+}

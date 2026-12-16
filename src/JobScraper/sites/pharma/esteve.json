@@ -1,0 +1,9 @@
+// Careers: esteve.com  (successfactors, ~11 openings when added 2026-12-15)
+{
+  "name": "Esteve",
+  "company": "Esteve",
+  "preset": "successfactors",
+  "vars": {
+    "host": "careers.esteve.com"
+  }
+}

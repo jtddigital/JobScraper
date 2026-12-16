@@ -1,0 +1,28 @@
+{
+  // Workday CXS API. From a URL like https://nvidia.wd5.myworkdayjobs.com/NVIDIAExternalCareerSite
+  // the site needs vars: tenant = nvidia, wd = wd5, site = NVIDIAExternalCareerSite.  Optional: search.
+  "type": "json",
+  "vars": { "search": "" },
+  "request": {
+    "method": "POST",
+    "url": "https://{{tenant}}.{{wd}}.myworkdayjobs.com/wday/cxs/{{tenant}}/{{site}}/jobs",
+    "headers": { "Accept": "application/json" },
+    "body": { "appliedFacets": {}, "limit": "${pageSize}", "offset": "${offset}", "searchText": "{{search}}" }
+  },
+  "items": "jobPostings",
+  "pagination": { "pageSize": 20, "maxPages": 100, "total": "total", "delayMs": 750 },
+  "fields": {
+    "id": "externalPath",
+    "title": "title",
+    "location": "locationsText",
+    "posted": "postedOn",
+    "url": { "path": "externalPath", "format": "https://{{tenant}}.{{wd}}.myworkdayjobs.com/en-US/{{site}}{0}" }
+  },
+  // The listing only says "Posted 30+ Days Ago" for older jobs (and some tenants omit postedOn): ask the job's own
+  // endpoint for its exact start date. Done once per job, when it is first recorded.
+  "detail": {
+    "url": "https://{{tenant}}.{{wd}}.myworkdayjobs.com/wday/cxs/{{tenant}}/{{site}}${id}",
+    "when": { "posted": "^$|\\+" },
+    "fields": { "posted": "jobPostingInfo.startDate" }
+  }
+}

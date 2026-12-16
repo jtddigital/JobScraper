@@ -1,0 +1,11 @@
+// Careers: us.sumitomo-pharma.com  (workday, ~37 openings when added 2026-12-15)
+{
+  "name": "Sumitomo Pharma",
+  "company": "Sumitomo Pharma",
+  "preset": "workday",
+  "vars": {
+    "tenant": "sumitomopharma",
+    "wd": "wd5",
+    "site": "SMPA"
+  }
+}

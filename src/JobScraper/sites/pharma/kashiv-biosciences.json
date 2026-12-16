@@ -1,0 +1,10 @@
+// Careers: kashivbiosciences.com (Amneal's sister company; same Oracle instance as Amneal)  (oracle, ~306 openings when added 2026-12-15)
+{
+  "name": "Kashiv Biosciences",
+  "company": "Kashiv Biosciences",
+  "preset": "oracle",
+  "vars": {
+    "host": "hcfa.fa.us2.oraclecloud.com",
+    "site": "KashivUSCareers"
+  }
+}

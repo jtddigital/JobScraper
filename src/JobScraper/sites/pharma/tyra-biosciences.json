@@ -1,0 +1,9 @@
+// Careers: tyra.bio  (ashby, ~13 openings when added 2026-12-15)
+{
+  "name": "Tyra Biosciences",
+  "company": "Tyra Biosciences",
+  "preset": "ashby",
+  "vars": {
+    "board": "TyraBiosciences"
+  }
+}

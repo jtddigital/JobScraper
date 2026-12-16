@@ -1,0 +1,9 @@
+// Careers: sutrobio.com  (jobvite, ~2 openings when added 2026-12-15)
+{
+  "name": "Sutro Biopharma",
+  "company": "Sutro Biopharma",
+  "preset": "jobvite",
+  "vars": {
+    "company": "sutrobio"
+  }
+}

@@ -1,0 +1,9 @@
+// Careers: perrigo.com  (successfactors, ~88 openings when added 2026-12-15)
+{
+  "name": "Perrigo",
+  "company": "Perrigo",
+  "preset": "successfactors",
+  "vars": {
+    "host": "careers.perrigo.com"
+  }
+}

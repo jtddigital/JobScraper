@@ -1,0 +1,17 @@
+{
+  // Eightfold career sites (page source mentions eightfold.ai; jobs at .../careers/job/<id>). Site needs vars:
+  //   host   = the careers site host, e.g. www.careers.teva
+  //   domain = the "domain=" value in the page source, e.g. tevapharm.com
+  "type": "json",
+  "request": { "url": "https://{{host}}/api/apply/v2/jobs?domain={{domain}}&start=${offset}&num=${pageSize}" },
+  "items": "positions",
+  "pagination": { "pageSize": 10, "maxPages": 150, "total": "count" },
+  "fields": {
+    "id": "id",
+    "title": "posting_name|name",
+    "location": "location",
+    "department": "department",
+    "url": "canonicalPositionUrl",
+    "posted": { "path": "t_create", "transform": "epochS" }
+  }
+}

@@ -1,0 +1,11 @@
+// Careers: ipsen.com  (workday, ~237 openings when added 2026-12-15)
+{
+  "name": "Ipsen",
+  "company": "Ipsen",
+  "preset": "workday",
+  "vars": {
+    "tenant": "ipsen",
+    "wd": "wd103",
+    "site": "Ipsen_Careers"
+  }
+}

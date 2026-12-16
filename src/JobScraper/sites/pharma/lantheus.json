@@ -1,0 +1,10 @@
+// Careers: lantheus.com  (ukg, ~15 openings when added 2026-12-15)
+{
+  "name": "Lantheus",
+  "company": "Lantheus",
+  "preset": "ukg",
+  "vars": {
+    "tenant": "LAN1018LMII",
+    "board": "8cb8bdef-5c4b-4689-a408-96fe4b0a207e"
+  }
+}

@@ -1,0 +1,9 @@
+// Careers: careers.serb.com (Y-mAbs Therapeutics is now part of SERB)  (successfactors, ~28 openings when added 2026-12-15)
+{
+  "name": "SERB Pharmaceuticals",
+  "company": "SERB Pharmaceuticals",
+  "preset": "successfactors",
+  "vars": {
+    "host": "careers.serb.com"
+  }
+}

@@ -1,0 +1,9 @@
+// Careers: zenasbio.com  (greenhouse, ~54 openings when added 2026-12-15)
+{
+  "name": "Zenas BioPharma",
+  "company": "Zenas BioPharma",
+  "preset": "greenhouse",
+  "vars": {
+    "board": "zenasbio"
+  }
+}

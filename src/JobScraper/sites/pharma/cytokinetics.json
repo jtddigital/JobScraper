@@ -1,0 +1,11 @@
+// Careers: cytokinetics.com  (workday, ~58 openings when added 2026-12-15)
+{
+  "name": "Cytokinetics",
+  "company": "Cytokinetics",
+  "preset": "workday",
+  "vars": {
+    "tenant": "cytokinetics",
+    "wd": "wd1",
+    "site": "Cytokinetics"
+  }
+}

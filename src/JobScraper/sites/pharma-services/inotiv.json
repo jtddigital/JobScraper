@@ -1,0 +1,11 @@
+// Careers: inotiv.com  (workday, ~71 openings when added 2026-12-15)
+{
+  "name": "Inotiv",
+  "company": "Inotiv",
+  "preset": "workday",
+  "vars": {
+    "tenant": "inotivco",
+    "wd": "wd5",
+    "site": "EXT"
+  }
+}

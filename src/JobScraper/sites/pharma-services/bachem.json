@@ -1,0 +1,9 @@
+// Careers: bachem.com  (successfactors, ~92 openings when added 2026-12-15)
+{
+  "name": "Bachem",
+  "company": "Bachem",
+  "preset": "successfactors",
+  "vars": {
+    "host": "careers.bachem.com"
+  }
+}

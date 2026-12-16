@@ -1,0 +1,11 @@
+// Careers: immunitybio.com  (workday, ~49 openings when added 2026-12-15)
+{
+  "name": "ImmunityBio",
+  "company": "ImmunityBio",
+  "preset": "workday",
+  "vars": {
+    "tenant": "nant",
+    "wd": "wd5",
+    "site": "ImmunityBio"
+  }
+}

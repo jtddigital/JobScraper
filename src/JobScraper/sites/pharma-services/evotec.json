@@ -1,0 +1,11 @@
+// Careers: evotec.com  (workday, ~47 openings when added 2026-12-15)
+{
+  "name": "Evotec",
+  "company": "Evotec",
+  "preset": "workday",
+  "vars": {
+    "tenant": "evotecgroup",
+    "wd": "wd3",
+    "site": "Evotec_Career_Site"
+  }
+}

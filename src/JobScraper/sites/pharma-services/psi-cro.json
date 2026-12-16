@@ -1,0 +1,9 @@
+// Careers: psi-cro.com  (smartrecruiters, ~174 openings when added 2026-12-15)
+{
+  "name": "PSI CRO",
+  "company": "PSI CRO",
+  "preset": "smartrecruiters",
+  "vars": {
+    "company": "psicro"
+  }
+}

@@ -1,0 +1,11 @@
+// Careers: viatris.com  (workday, ~297 openings when added 2026-12-15)
+{
+  "name": "Viatris",
+  "company": "Viatris",
+  "preset": "workday",
+  "vars": {
+    "tenant": "viatris",
+    "wd": "wd5",
+    "site": "External"
+  }
+}

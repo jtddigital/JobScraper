@@ -1,0 +1,9 @@
+// Careers: dyne-tx.com  (greenhouse, ~19 openings when added 2026-12-15)
+{
+  "name": "Dyne Therapeutics",
+  "company": "Dyne Therapeutics",
+  "preset": "greenhouse",
+  "vars": {
+    "board": "dynetherapeutics"
+  }
+}

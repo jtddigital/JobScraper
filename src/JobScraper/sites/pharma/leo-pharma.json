@@ -1,0 +1,9 @@
+// Careers: leo-pharma.com  (successfactors, ~68 openings when added 2026-12-15)
+{
+  "name": "LEO Pharma",
+  "company": "LEO Pharma",
+  "preset": "successfactors",
+  "vars": {
+    "host": "jobs.leo-pharma.com"
+  }
+}

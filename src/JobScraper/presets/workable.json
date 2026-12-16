@@ -1,0 +1,16 @@
+{
+  // Workable (apply.workable.com/<account>). Site needs vars: account.
+  "type": "json",
+  "request": { "url": "https://apply.workable.com/api/v1/widget/accounts/{{account}}" },
+  "items": "jobs",
+  "fields": {
+    "id": "shortcode",
+    "title": "title",
+    "location": "city + state + country",
+    "department": "department",
+    "url": "url",
+    "posted": "published_on|created_at"
+  },
+  // For AI analysis: the job page is a script app; the v2 job endpoint has the text.
+  "posting": { "url": "https://apply.workable.com/api/v2/accounts/{{account}}/jobs/${id}", "type": "json", "path": "description + requirements + benefits" }
+}

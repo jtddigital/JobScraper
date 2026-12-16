@@ -1,0 +1,9 @@
+// Careers: cogentbio.com  (greenhouse, ~5 openings when added 2026-12-15)
+{
+  "name": "Cogent Biosciences",
+  "company": "Cogent Biosciences",
+  "preset": "greenhouse",
+  "vars": {
+    "board": "cogentbiosciences"
+  }
+}

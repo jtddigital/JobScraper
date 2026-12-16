@@ -1,0 +1,11 @@
+// Careers: biocryst.com  (workday, ~21 openings when added 2026-12-15)
+{
+  "name": "BioCryst Pharmaceuticals",
+  "company": "BioCryst Pharmaceuticals",
+  "preset": "workday",
+  "vars": {
+    "tenant": "biocryst",
+    "wd": "wd501",
+    "site": "External"
+  }
+}

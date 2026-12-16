@@ -1,0 +1,9 @@
+// Careers: avalynpharma.com  (greenhouse, ~3 openings when added 2026-12-15)
+{
+  "name": "Avalyn Pharma",
+  "company": "Avalyn Pharma",
+  "preset": "greenhouse",
+  "vars": {
+    "board": "avalynpharma"
+  }
+}

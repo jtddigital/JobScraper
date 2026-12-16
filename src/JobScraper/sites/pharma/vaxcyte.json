@@ -1,0 +1,9 @@
+// Careers: vaxcyte.com  (greenhouse, ~31 openings when added 2026-12-15)
+{
+  "name": "Vaxcyte",
+  "company": "Vaxcyte",
+  "preset": "greenhouse",
+  "vars": {
+    "board": "vaxcyte"
+  }
+}

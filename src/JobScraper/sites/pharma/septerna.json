@@ -1,0 +1,9 @@
+// Careers: septerna.com  (greenhouse, ~12 openings when added 2026-12-15)
+{
+  "name": "Septerna",
+  "company": "Septerna",
+  "preset": "greenhouse",
+  "vars": {
+    "board": "septerna"
+  }
+}

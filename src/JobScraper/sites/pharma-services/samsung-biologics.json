@@ -1,0 +1,11 @@
+// Careers: samsungbiologics.com  (workday, ~16 openings when added 2026-12-15)
+{
+  "name": "Samsung Biologics",
+  "company": "Samsung Biologics",
+  "preset": "workday",
+  "vars": {
+    "tenant": "sba",
+    "wd": "wd102",
+    "site": "SBACareers"
+  }
+}

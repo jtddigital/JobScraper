@@ -1,0 +1,9 @@
+// Careers: atavistikbio.com  (lever, ~1 openings when added 2026-12-15)
+{
+  "name": "Atavistik Bio",
+  "company": "Atavistik Bio",
+  "preset": "lever",
+  "vars": {
+    "company": "atavistik-bio"
+  }
+}

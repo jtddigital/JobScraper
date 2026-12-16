@@ -1,0 +1,11 @@
+// Careers: worldwide.com  (workday, ~246 openings when added 2026-12-15)
+{
+  "name": "Worldwide Clinical Trials",
+  "company": "Worldwide Clinical Trials",
+  "preset": "workday",
+  "vars": {
+    "tenant": "worldwide",
+    "wd": "wd1",
+    "site": "External"
+  }
+}

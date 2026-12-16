@@ -1,0 +1,9 @@
+// Careers: dynotx.com  (greenhouse, ~1 openings when added 2026-12-15)
+{
+  "name": "Dyno Therapeutics",
+  "company": "Dyno Therapeutics",
+  "preset": "greenhouse",
+  "vars": {
+    "board": "dynotherapeutics"
+  }
+}

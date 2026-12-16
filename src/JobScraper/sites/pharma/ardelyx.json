@@ -1,0 +1,9 @@
+// Careers: ardelyx.com  (jobvite, ~14 openings when added 2026-12-15)
+{
+  "name": "Ardelyx",
+  "company": "Ardelyx",
+  "preset": "jobvite",
+  "vars": {
+    "company": "ardelyx"
+  }
+}

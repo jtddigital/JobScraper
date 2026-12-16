@@ -1,0 +1,11 @@
+// Careers: crisprtx.com  (workday, ~23 openings when added 2026-12-15)
+{
+  "name": "CRISPR Therapeutics",
+  "company": "CRISPR Therapeutics",
+  "preset": "workday",
+  "vars": {
+    "tenant": "crisprtx",
+    "wd": "wd12",
+    "site": "careers"
+  }
+}

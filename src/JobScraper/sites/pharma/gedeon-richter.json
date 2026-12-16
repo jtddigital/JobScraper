@@ -1,0 +1,9 @@
+// Careers: gedeonrichter.com  (successfactors, ~10 openings when added 2026-12-15)
+{
+  "name": "Gedeon Richter",
+  "company": "Gedeon Richter",
+  "preset": "successfactors",
+  "vars": {
+    "host": "careers.gedeonrichter.com"
+  }
+}

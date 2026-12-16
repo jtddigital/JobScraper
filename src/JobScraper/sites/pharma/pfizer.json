@@ -1,0 +1,12 @@
+// Careers: pfizer.com  (workday, ~572 openings when added 2026-12-15)
+{
+  "name": "Pfizer",
+  "company": "Pfizer",
+  "preset": "workday",
+  "vars": {
+    "tenant": "pfizer",
+    "wd": "wd1",
+    "site": "PfizerCareers"
+  },
+  "intervalMinutes": 180
+}

@@ -1,0 +1,12 @@
+// Careers: eisai.com  (phenom, ~58 openings when added 2026-12-15)
+{
+  "name": "Eisai",
+  "company": "Eisai",
+  "preset": "phenom",
+  "vars": {
+    "host": "careers.eisai.com",
+    "refNum": "EISEISUS",
+    "country": "us",
+    "lang": "en"
+  }
+}

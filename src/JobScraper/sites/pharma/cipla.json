@@ -1,0 +1,9 @@
+// Careers: cipla.com  (successfactors, ~77 openings when added 2026-12-15)
+{
+  "name": "Cipla",
+  "company": "Cipla",
+  "preset": "successfactors",
+  "vars": {
+    "host": "careers.cipla.com"
+  }
+}

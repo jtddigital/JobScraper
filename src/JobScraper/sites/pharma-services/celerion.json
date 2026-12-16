@@ -1,0 +1,9 @@
+// Careers: celerion.com  (lever, ~22 openings when added 2026-12-15)
+{
+  "name": "Celerion",
+  "company": "Celerion",
+  "preset": "lever",
+  "vars": {
+    "company": "celerion"
+  }
+}

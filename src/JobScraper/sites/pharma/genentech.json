@@ -1,0 +1,11 @@
+// Careers: gene.com  (workday, ~253 openings when added 2026-12-15)
+{
+  "name": "Genentech",
+  "company": "Genentech",
+  "preset": "workday",
+  "vars": {
+    "tenant": "roche",
+    "wd": "wd3",
+    "site": "ROG-A2O-GENE"
+  }
+}

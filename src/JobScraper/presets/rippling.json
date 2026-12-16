@@ -1,0 +1,19 @@
+{
+  // Rippling ATS (ats.rippling.com/<board>/jobs). Site needs vars: board.
+  "type": "json",
+  "request": { "url": "https://api.rippling.com/platform/api/ats/v1/board/{{board}}/jobs" },
+  "items": "$",
+  "fields": {
+    "id": "uuid",
+    "title": "name",
+    "location": "workLocation.label",
+    "department": "department.label",
+    "url": "url"
+  },
+  // The list has no dates; each job's endpoint has createdOn.
+  "detail": {
+    "url": "https://api.rippling.com/platform/api/ats/v1/board/{{board}}/jobs/${id}",
+    "when": { "posted": "^$" },
+    "fields": { "posted": "createdOn" }
+  }
+}

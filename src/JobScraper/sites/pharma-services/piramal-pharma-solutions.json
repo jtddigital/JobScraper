@@ -1,0 +1,11 @@
+// Careers: piramalpharmasolutions.com  (workday, ~289 openings when added 2026-12-15)
+{
+  "name": "Piramal Pharma Solutions",
+  "company": "Piramal Pharma Solutions",
+  "preset": "workday",
+  "vars": {
+    "tenant": "piramalpharma",
+    "wd": "wd102",
+    "site": "PIRAMAL_EXTERNAL_CAREERS"
+  }
+}

@@ -1,0 +1,9 @@
+// Careers: primemedicine.com  (greenhouse, ~13 openings when added 2026-12-15)
+{
+  "name": "Prime Medicine",
+  "company": "Prime Medicine",
+  "preset": "greenhouse",
+  "vars": {
+    "board": "primemedicine"
+  }
+}

@@ -1,0 +1,11 @@
+// Careers: kbibiopharma.com  (workday, ~77 openings when added 2026-12-15)
+{
+  "name": "KBI Biopharma",
+  "company": "KBI Biopharma",
+  "preset": "workday",
+  "vars": {
+    "tenant": "jsrglobal",
+    "wd": "wd1",
+    "site": "KBI_Biopharma"
+  }
+}

@@ -1,0 +1,15 @@
+{
+  // SmartRecruiters public postings API. Site needs: vars.company  (from jobs.smartrecruiters.com/<company>)
+  "type": "json",
+  "request": { "url": "https://api.smartrecruiters.com/v1/companies/{{company}}/postings?limit=${pageSize}&offset=${offset}" },
+  "items": "content",
+  "pagination": { "pageSize": 100, "maxPages": 20, "total": "totalFound" },
+  "fields": {
+    "id": "id",
+    "title": "name",
+    "location": "location.fullLocation",
+    "department": "department.label|function.label",
+    "url": { "path": "id", "format": "https://jobs.smartrecruiters.com/{{company}}/{0}" },
+    "posted": { "path": "releasedDate", "transform": "date" }
+  }
+}

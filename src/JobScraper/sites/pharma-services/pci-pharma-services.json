@@ -1,0 +1,11 @@
+// Careers: pci.com  (workday, ~311 openings when added 2026-12-15)
+{
+  "name": "PCI Pharma Services",
+  "company": "PCI Pharma Services",
+  "preset": "workday",
+  "vars": {
+    "tenant": "pciservices",
+    "wd": "wd1",
+    "site": "External"
+  }
+}

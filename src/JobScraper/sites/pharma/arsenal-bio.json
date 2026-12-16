@@ -1,0 +1,9 @@
+// Careers: arsenalbio.com  (lever, ~1 openings when added 2026-12-15)
+{
+  "name": "Arsenal Bio",
+  "company": "Arsenal Bio",
+  "preset": "lever",
+  "vars": {
+    "company": "arsenalbio"
+  }
+}

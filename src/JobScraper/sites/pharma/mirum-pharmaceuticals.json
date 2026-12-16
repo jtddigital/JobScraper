@@ -1,0 +1,9 @@
+// Careers: mirumpharma.com  (greenhouse, ~30 openings when added 2026-12-15)
+{
+  "name": "Mirum Pharmaceuticals",
+  "company": "Mirum Pharmaceuticals",
+  "preset": "greenhouse",
+  "vars": {
+    "board": "mirumpharmaceuticals"
+  }
+}

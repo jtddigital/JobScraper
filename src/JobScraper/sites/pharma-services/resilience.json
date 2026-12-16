@@ -1,0 +1,11 @@
+// Careers: resilience.com  (workday, ~91 openings when added 2026-12-15)
+{
+  "name": "Resilience",
+  "company": "Resilience",
+  "preset": "workday",
+  "vars": {
+    "tenant": "resilience",
+    "wd": "wd1",
+    "site": "Resilience_Careers"
+  }
+}

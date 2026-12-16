@@ -1,0 +1,9 @@
+// Careers: kuraoncology.com  (greenhouse, ~6 openings when added 2026-12-15)
+{
+  "name": "Kura Oncology",
+  "company": "Kura Oncology",
+  "preset": "greenhouse",
+  "vars": {
+    "board": "kuraoncology"
+  }
+}

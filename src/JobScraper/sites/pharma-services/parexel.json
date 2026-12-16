@@ -1,0 +1,9 @@
+// Careers: parexel.com  (radancy, ~461 openings when added 2026-12-15)
+{
+  "name": "Parexel",
+  "company": "Parexel",
+  "preset": "radancy",
+  "vars": {
+    "host": "jobs.parexel.com"
+  }
+}

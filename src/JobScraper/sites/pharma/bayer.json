@@ -1,0 +1,2 @@
+// Careers: jobs.bayer.com
+{ "name": "Bayer", "company": "Bayer", "preset": "workday", "vars": { "tenant": "bayer", "wd": "wd103", "site": "Bayer_External_Career_Site" } }

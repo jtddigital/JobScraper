@@ -1,0 +1,12 @@
+// Careers: novartis.com  (workday, ~863 openings when added 2026-12-15)
+{
+  "name": "Novartis",
+  "company": "Novartis",
+  "preset": "workday",
+  "vars": {
+    "tenant": "novartis",
+    "wd": "wd3",
+    "site": "Novartis_Careers"
+  },
+  "intervalMinutes": 180
+}

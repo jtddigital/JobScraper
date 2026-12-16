@@ -1,0 +1,9 @@
+// Careers: mbxbio.com  (greenhouse, ~12 openings when added 2026-12-15)
+{
+  "name": "MBX Biosciences",
+  "company": "MBX Biosciences",
+  "preset": "greenhouse",
+  "vars": {
+    "board": "mbxbiosciences"
+  }
+}

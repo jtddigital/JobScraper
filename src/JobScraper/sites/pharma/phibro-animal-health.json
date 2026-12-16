@@ -1,0 +1,9 @@
+// Careers: pahc.com  (successfactors, ~46 openings when added 2026-12-15)
+{
+  "name": "Phibro Animal Health",
+  "company": "Phibro Animal Health",
+  "preset": "successfactors",
+  "vars": {
+    "host": "jobs.pahc.com"
+  }
+}

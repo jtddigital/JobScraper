@@ -1,0 +1,9 @@
+// Careers: coherus.com  (greenhouse, ~4 openings when added 2026-12-15)
+{
+  "name": "Coherus BioSciences",
+  "company": "Coherus BioSciences",
+  "preset": "greenhouse",
+  "vars": {
+    "board": "coherusbiosciences"
+  }
+}

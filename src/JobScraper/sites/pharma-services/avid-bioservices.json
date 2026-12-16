@@ -1,0 +1,9 @@
+// Careers: avidbio.com  (jobvite, ~38 openings when added 2026-12-15)
+{
+  "name": "Avid Bioservices",
+  "company": "Avid Bioservices",
+  "preset": "jobvite",
+  "vars": {
+    "company": "avidbio"
+  }
+}

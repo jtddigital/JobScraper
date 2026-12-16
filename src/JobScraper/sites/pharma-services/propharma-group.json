@@ -1,0 +1,11 @@
+// Careers: propharmagroup.com  (workday, ~79 openings when added 2026-12-15)
+{
+  "name": "ProPharma Group",
+  "company": "ProPharma Group",
+  "preset": "workday",
+  "vars": {
+    "tenant": "propharmagroup",
+    "wd": "wd1",
+    "site": "ppgcareers"
+  }
+}

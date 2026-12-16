@@ -1,0 +1,2 @@
+// Careers: careers.lilly.com (Phenom front end over Workday)
+{ "name": "Eli Lilly", "company": "Eli Lilly", "preset": "workday", "vars": { "tenant": "lilly", "wd": "wd115", "site": "LLY" }, "intervalMinutes": 180 }

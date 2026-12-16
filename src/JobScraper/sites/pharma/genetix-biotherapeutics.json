@@ -1,0 +1,9 @@
+// Careers: genetixbiotherapeutics.com (formerly bluebird bio; bluebirdbio.com now shows Genetix)  (greenhouse, ~15 openings when added 2026-12-15)
+{
+  "name": "Genetix Biotherapeutics",
+  "company": "Genetix Biotherapeutics",
+  "preset": "greenhouse",
+  "vars": {
+    "board": "genetixbiotherapeutics"
+  }
+}

@@ -1,0 +1,9 @@
+// Careers: xenon-pharma.com  (ashby, ~38 openings when added 2026-12-15)
+{
+  "name": "Xenon Pharmaceuticals",
+  "company": "Xenon Pharmaceuticals",
+  "preset": "ashby",
+  "vars": {
+    "board": "xenon"
+  }
+}

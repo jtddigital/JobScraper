@@ -1,0 +1,11 @@
+// Careers: argenx.com  (workday, ~178 openings when added 2026-12-15)
+{
+  "name": "argenx",
+  "company": "argenx",
+  "preset": "workday",
+  "vars": {
+    "tenant": "argenx",
+    "wd": "wd3",
+    "site": "External_Careers"
+  }
+}

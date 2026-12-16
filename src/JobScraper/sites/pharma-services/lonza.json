@@ -1,0 +1,12 @@
+// Careers: lonza.com  (workday, ~526 openings when added 2026-12-15)
+{
+  "name": "Lonza",
+  "company": "Lonza",
+  "preset": "workday",
+  "vars": {
+    "tenant": "lonza",
+    "wd": "wd3",
+    "site": "Lonza_Careers"
+  },
+  "intervalMinutes": 180
+}

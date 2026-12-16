@@ -1,0 +1,315 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>JobScraper</title>
+  <link rel="stylesheet" href="app.css">
+</head>
+<body>
+  <header class="top">
+    <div class="brand">Job<span>Scraper</span></div>
+    <nav class="stats" id="stats" aria-label="Summary"></nav>
+    <div class="actions">
+      <button type="button" id="scraper-status" class="scraper-status" hidden></button>
+      <button type="button" id="ai-status" class="ai-status" hidden></button>
+      <button type="button" id="btn-automation" class="btn">Automation</button>
+      <button type="button" id="btn-profile" class="btn" title="Your resume and context: upload, edit, version history">Resume &amp; context</button>
+      <button type="button" id="btn-screen" class="btn">Screen new titles</button>
+      <button type="button" id="btn-analyze" class="btn primary">Analyze shortlist</button>
+    </div>
+  </header>
+
+  <section class="filters" aria-label="Search">
+    <input id="f-q" type="search" placeholder="Search all columns   ( / )" aria-label="Search all columns" autocomplete="off">
+    <select id="f-posting" aria-label="Still posted or not">
+      <option value="">All jobs</option>
+      <option value="open">Still posted</option>
+      <option value="removed">No longer posted</option>
+    </select>
+    <span class="hint">Click a column name to sort (again to reverse). Text filters take alternatives separated by commas:
+      <i>remote, boston</i> matches either.</span>
+    <button type="button" id="new-jobs" class="btn new-jobs" hidden></button>
+    <button type="button" id="f-reset" class="link">Reset filters</button>
+  </section>
+
+  <main>
+    <div class="table-wrap">
+      <table class="jobs">
+        <thead>
+          <tr>
+            <th class="c-star" data-col="star">
+              <button type="button" class="sort" data-sort="star" title="Sort by shortlist">&#9733;<i></i></button>
+              <select id="cf-star" class="cf" aria-label="Shortlist filter">
+                <option value="">All</option><option value="yes">&#9733;</option><option value="no">&#9734;</option>
+              </select>
+            </th>
+            <th class="c-title" data-col="title">
+              <button type="button" class="sort" data-sort="title">Title<i></i></button>
+              <input id="cf-title" class="cf" type="search" placeholder="has any of" aria-label="Titles that have any of" autocomplete="off">
+              <input id="cf-title-x" class="cf cf-not" type="search" placeholder="but none of" aria-label="Titles that have none of" autocomplete="off">
+            </th>
+            <th class="c-company" data-col="company">
+              <button type="button" class="sort" data-sort="company">Company<i></i></button>
+              <input id="cf-company" class="cf" type="search" list="companies" placeholder="is any of" aria-label="Companies that are any of" autocomplete="off">
+              <input id="cf-company-x" class="cf cf-not" type="search" list="companies" placeholder="but none of" aria-label="Companies that are none of" autocomplete="off">
+              <datalist id="companies"></datalist>
+            </th>
+            <th class="c-location" data-col="location">
+              <button type="button" class="sort" data-sort="location">Location<i></i></button>
+              <input id="cf-location" class="cf" type="search" placeholder="has any of" aria-label="Locations that have any of" autocomplete="off">
+              <input id="cf-location-x" class="cf cf-not" type="search" placeholder="but none of" aria-label="Locations that have none of" autocomplete="off">
+            </th>
+            <th class="c-posted" data-col="posted">
+              <button type="button" class="sort" data-sort="posted">Posted<i></i></button>
+              <select id="cf-posted" class="cf" aria-label="Posted filter">
+                <option value="">Any</option>
+                <option value="0">Today</option>
+                <option value="3">&le; 3 days</option>
+                <option value="7">&le; 7 days</option>
+                <option value="14">&le; 14 days</option>
+                <option value="29">&lt; 30 days</option>
+                <option value="unknown">No date</option>
+              </select>
+            </th>
+            <th class="c-found" data-col="found">
+              <button type="button" class="sort" data-sort="found" title="When the scraper first saw the job">Found<i></i></button>
+              <select id="cf-found" class="cf" aria-label="Found filter">
+                <option value="">Any</option>
+                <option value="1">24 hours</option>
+                <option value="3">3 days</option>
+                <option value="7">7 days</option>
+                <option value="30">30 days</option>
+              </select>
+            </th>
+            <th class="c-match" data-col="match">
+              <button type="button" class="sort" data-sort="match">Title match<i></i></button>
+              <div class="multi" id="cf-match">
+                <button type="button" class="cf multi-btn" aria-haspopup="true" aria-expanded="false" aria-label="Title match filter"></button>
+                <div class="multi-menu" hidden>
+                  <label><input type="checkbox" value="High"> <span class="badge m-high">High</span></label>
+                  <label><input type="checkbox" value="Medium"> <span class="badge m-medium">Medium</span></label>
+                  <label><input type="checkbox" value="Low"> <span class="badge m-low">Low</span></label>
+                  <label><input type="checkbox" value="None"> <span class="badge m-none">None</span></label>
+                  <label><input type="checkbox" value="Unscreened"> <span class="badge m-unscreened">Unscreened</span></label>
+                  <div class="multi-links"><button type="button" class="link" data-set="all">All</button><button type="button" class="link" data-set="hm">High + Medium</button></div>
+                </div>
+              </div>
+            </th>
+            <th class="c-fit" data-col="fit">
+              <button type="button" class="sort" data-sort="fit">AI fit<i></i></button>
+              <select id="cf-fit" class="cf" aria-label="AI fit filter">
+                <option value="">Any</option>
+                <option value="analyzed">Analyzed</option>
+                <option value="none">Not analyzed</option>
+                <option value="r70">Resume &ge; 70</option>
+                <option value="r50">Resume &ge; 50</option>
+                <option value="c70">Context &ge; 70</option>
+              </select>
+            </th>
+          </tr>
+        </thead>
+        <tbody id="rows"></tbody>
+      </table>
+      <div id="empty" class="empty" hidden>
+        <p>No jobs match these filters.</p>
+        <button type="button" class="btn" id="empty-reset">Reset filters</button>
+      </div>
+    </div>
+    <div class="pager">
+      <span id="count" aria-live="polite"></span>
+      <button type="button" id="refresh" class="btn ghost" title="Reload jobs">&#x21bb; Refresh</button>
+      <select id="page-size" aria-label="Jobs per page">
+        <option value="25">25 per page</option>
+        <option value="50" selected>50 per page</option>
+        <option value="100">100 per page</option>
+      </select>
+      <button type="button" id="prev" class="btn ghost">&lsaquo; Prev</button>
+      <button type="button" id="next" class="btn ghost">Next &rsaquo;</button>
+    </div>
+  </main>
+
+  <div id="scrim" class="scrim" hidden></div>
+  <aside id="drawer" class="drawer" hidden aria-label="Job details" tabindex="-1"></aside>
+
+  <aside id="profile" class="drawer profile" hidden aria-labelledby="profile-title" tabindex="-1">
+    <button type="button" class="close" data-act="close-profile" aria-label="Close">&times;</button>
+    <h2 id="profile-title">Resume &amp; context</h2>
+    <p class="sub">What the AI compares jobs against. Every upload, edit and restore is kept as a version you can go back to.</p>
+    <div id="profile-notice" class="callout" role="status" hidden></div>
+    <div class="tabs" role="tablist" aria-label="Resume and context">
+      <button type="button" role="tab" id="tab-resume" data-tab="resume" aria-controls="pane-resume" aria-selected="true">Resume</button>
+      <button type="button" role="tab" id="tab-context" data-tab="context" aria-controls="pane-context" aria-selected="false" tabindex="-1">Context</button>
+    </div>
+
+    <section id="pane-resume" class="pane" role="tabpanel" aria-labelledby="tab-resume">
+      <div id="resume-body"><p class="muted">Loading…</p></div>
+      <input type="file" id="resume-file" accept=".pdf,.docx,.md,.txt" hidden>
+    </section>
+
+    <section id="pane-context" class="pane" role="tabpanel" aria-labelledby="tab-context" hidden>
+      <p class="muted">What you're looking for, in your own words: roles you want and don't want, location and remote work,
+        seniority, pay, deal-breakers. The AI uses it with your resume to rate job titles and to judge each analyzed job's
+        context fit. Plain sentences or Markdown are fine.</p>
+      <div id="ctx-note" class="callout warn" hidden></div>
+      <div id="ctx-draft" class="callout" hidden></div>
+      <textarea id="ctx-text" spellcheck="true" aria-label="Context"
+        placeholder="Roles I want: …&#10;Roles I don't want: …&#10;Location and work mode: …&#10;Seniority and pay: …"></textarea>
+      <div class="ctx-bar">
+        <span id="ctx-status" class="ctx-status"></span>
+        <span id="ctx-size" class="muted"></span>
+        <button type="button" class="link" id="ctx-example">Start from the example outline</button>
+        <span class="spacer"></span>
+        <button type="button" class="btn" id="ctx-discard" hidden>Discard changes</button>
+        <button type="button" class="btn primary" id="ctx-save" title="Save (Ctrl+S)" disabled>Save</button>
+      </div>
+      <h3 class="v-head">Version history</h3>
+      <div id="ctx-history"></div>
+    </section>
+  </aside>
+
+  <aside id="automation" class="drawer profile" hidden aria-labelledby="automation-title" tabindex="-1">
+    <button type="button" class="close" data-act="close-automation" aria-label="Close">&times;</button>
+    <h2 id="automation-title">When new jobs are found</h2>
+    <p class="sub">These run inside JobScraper after the scraper records new jobs, whether or not this page is open.</p>
+
+    <section class="auto-card">
+      <div class="switch-row">
+        <div>
+          <h3>Screen new titles automatically</h3>
+          <p class="muted">About a minute after new jobs are found, Claude Haiku rates their titles against your resume and
+            context, as <i>Screen new titles</i> does. Only titles never screened: around $0.03 per 1,000 titles, with a
+            daily limit.</p>
+        </div>
+        <label class="switch"><input type="checkbox" id="auto-screen" role="switch"><span class="slider" aria-hidden="true"></span><span class="sr">Screen new titles automatically</span></label>
+      </div>
+      <p id="auto-status" class="auto-status muted"></p>
+    </section>
+
+    <section class="auto-card">
+      <form id="wh-form" novalidate>
+        <div class="switch-row">
+          <div>
+            <h3>Send notifications</h3>
+            <p class="muted">Tells your phone about new jobs through Home Assistant, ntfy, Pushcut, Pushover, IFTTT or any
+              webhook. Tapping a notification opens the posting.</p>
+          </div>
+          <label class="switch"><input type="checkbox" id="wh-enabled" role="switch"><span class="slider" aria-hidden="true"></span><span class="sr">Send notifications</span></label>
+        </div>
+
+        <label class="field"><span>Service</span>
+          <select id="wh-service" class="service-select">
+            <option value="homeassistant">Home Assistant</option>
+            <option value="ntfy">ntfy</option>
+            <option value="pushcut">Pushcut (iPhone)</option>
+            <option value="pushover">Pushover</option>
+            <option value="ifttt">IFTTT</option>
+            <option value="webhook">Other webhook (JSON)</option>
+          </select>
+        </label>
+        <label class="field" id="wh-url-field"><span id="wh-url-label">Webhook URL</span>
+          <input type="url" id="wh-url" autocomplete="off" spellcheck="false">
+        </label>
+        <div class="field-pair">
+          <label class="field" id="wh-user-field"><span>User key</span>
+            <input type="password" id="wh-user" autocomplete="off" spellcheck="false"></label>
+          <label class="field" id="wh-token-field"><span id="wh-token-label">API token</span>
+            <input type="password" id="wh-token" autocomplete="off" spellcheck="false"></label>
+        </div>
+        <p class="muted small"><span id="wh-hint"></span>
+          <button type="button" class="link inline" data-act="wh-help" aria-expanded="false">Show me how</button></p>
+        <div id="wh-help" class="callout help" hidden></div>
+
+        <fieldset class="field">
+          <legend>Notify about</legend>
+          <label class="radio"><input type="radio" name="wh-scope" value="matches"> New jobs whose title match is</label>
+          <div class="checks" id="wh-matches">
+            <label><input type="checkbox" value="High"> <span class="badge m-high">High</span></label>
+            <label><input type="checkbox" value="Medium"> <span class="badge m-medium">Medium</span></label>
+            <label><input type="checkbox" value="Low"> <span class="badge m-low">Low</span></label>
+            <label><input type="checkbox" value="None"> <span class="badge m-none">None</span></label>
+          </div>
+          <label class="radio"><input type="radio" name="wh-scope" value="every"> Every new job, as soon as it's found</label>
+        </fieldset>
+
+        <fieldset class="field">
+          <legend>Only when</legend>
+          <p class="muted small crit-hint">Leave a box empty for no condition. Separate alternatives with commas:
+            <i>remote, boston</i> matches either; every word of one alternative must appear.</p>
+          <div class="crit">
+            <span class="crit-name">Title</span>
+            <label class="crit-field"><span>has any of</span><input type="text" id="wh-title" placeholder="e.g. IT, systems, validation" autocomplete="off"></label>
+            <label class="crit-field"><span>but none of</span><input type="text" id="wh-title-x" placeholder="e.g. intern, contract" autocomplete="off"></label>
+
+            <span class="crit-name">Company</span>
+            <label class="crit-field"><span>is any of</span><input type="text" id="wh-company" list="companies" placeholder="any company" autocomplete="off"></label>
+            <label class="crit-field"><span>but none of</span><input type="text" id="wh-company-x" list="companies" autocomplete="off"></label>
+
+            <span class="crit-name">Location</span>
+            <label class="crit-field"><span>has any of</span><input type="text" id="wh-location" placeholder="e.g. remote, Boston, MA" autocomplete="off"></label>
+            <label class="crit-field"><span>but none of</span><input type="text" id="wh-location-x" placeholder="e.g. India, Germany" autocomplete="off"></label>
+
+            <span class="crit-name">Posted</span>
+            <div class="crit-wide">
+              <select id="wh-posted" aria-label="Posted within">
+                <option value="">any time</option>
+                <option value="0">today</option>
+                <option value="3">within 3 days</option>
+                <option value="7">within 7 days</option>
+                <option value="14">within 14 days</option>
+                <option value="29">within 30 days</option>
+              </select>
+              <label class="inline-check"><input type="checkbox" id="wh-undated" checked> or no posting date given</label>
+            </div>
+
+            <span class="crit-name">Shortlist</span>
+            <div class="crit-wide">
+              <select id="wh-starred" aria-label="Shortlist">
+                <option value="">starred or not</option>
+                <option value="yes">only &#9733; starred</option>
+                <option value="no">only not starred</option>
+              </select>
+            </div>
+
+            <span class="crit-name">AI fit</span>
+            <div class="crit-wide">
+              <label class="inline-check">resume fit at least <input type="number" id="wh-rfit" min="0" max="100" step="5" placeholder="any"></label>
+              <label class="inline-check">context fit at least <input type="number" id="wh-cfit" min="0" max="100" step="5" placeholder="any"></label>
+            </div>
+
+            <span class="crit-name">Found</span>
+            <span class="crit-wide muted">always: jobs found after you turn notifications on or change what they cover</span>
+          </div>
+          <div id="wh-preview" class="preview-box muted small" aria-live="polite"></div>
+        </fieldset>
+
+        <fieldset class="field">
+          <legend>Send</legend>
+          <label class="radio"><input type="radio" name="wh-mode" value="each"> One notification per job
+            <span class="muted">(more than <span id="wh-max">10</span> at once arrive as one summary)</span></label>
+          <label class="radio"><input type="radio" name="wh-mode" value="summary"> One summary per batch</label>
+        </fieldset>
+
+        <div id="wh-note" class="callout warn" hidden></div>
+        <div id="wh-result" class="callout" hidden></div>
+        <div class="ctx-bar">
+          <span id="wh-state" class="ctx-status"></span>
+          <span class="spacer"></span>
+          <button type="button" class="btn" id="wh-test">Send a test</button>
+          <button type="submit" class="btn primary" id="wh-save" disabled>Save</button>
+        </div>
+      </form>
+      <h3 class="v-head">Recent notifications</h3>
+      <div id="wh-recent"></div>
+    </section>
+  </aside>
+
+  <div id="modal" class="modal" hidden role="dialog" aria-modal="true" aria-labelledby="modal-title">
+    <div class="modal-box" id="modal-box"></div>
+  </div>
+
+  <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+
+  <script src="app.js" type="module"></script>
+</body>
+</html>

@@ -1,0 +1,9 @@
+// Careers: magnetbiomedicine.com  (greenhouse, ~4 openings when added 2026-12-15)
+{
+  "name": "Magnet Biomedicine",
+  "company": "Magnet Biomedicine",
+  "preset": "greenhouse",
+  "vars": {
+    "board": "magnetbiomedicine"
+  }
+}

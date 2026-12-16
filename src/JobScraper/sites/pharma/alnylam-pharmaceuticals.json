@@ -1,0 +1,9 @@
+// Careers: alnylam.com  (greenhouse, ~108 openings when added 2026-12-15)
+{
+  "name": "Alnylam Pharmaceuticals",
+  "company": "Alnylam Pharmaceuticals",
+  "preset": "greenhouse",
+  "vars": {
+    "board": "alnylampharmaceuticals"
+  }
+}

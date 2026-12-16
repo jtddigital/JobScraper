@@ -1,0 +1,10 @@
+// Careers: amneal.com  (oracle, ~138 openings when added 2026-12-15)
+{
+  "name": "Amneal Pharmaceuticals",
+  "company": "Amneal Pharmaceuticals",
+  "preset": "oracle",
+  "vars": {
+    "host": "hcfa.fa.us2.oraclecloud.com",
+    "site": "CX"
+  }
+}

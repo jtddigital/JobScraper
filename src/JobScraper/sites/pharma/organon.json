@@ -1,0 +1,2 @@
+// Careers: jobs.organon.com
+{ "name": "Organon", "company": "Organon", "preset": "phenom", "vars": { "host": "jobs.organon.com", "refNum": "MECEUS", "country": "us", "lang": "en" } }

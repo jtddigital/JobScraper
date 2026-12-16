@@ -1,0 +1,23 @@
+// Careers: careers.abbvie.com (Attrax). One-off HTML template. The site caps "size" at 48 and stops paging after
+// page 25 (~1200 jobs), so the listing is split by Function filter (option ids 8-12: Allergan Aesthetics, Commercial,
+// Corporate, Operations, R&D). If AbbVie adds a function, add its data-option-id here.
+{
+  "name": "AbbVie",
+  "company": "AbbVie",
+  "type": "html",
+  "request": {
+    "url": "https://careers.abbvie.com/en/jobs?options=${partition}&page=${page}&size=48",
+    "partitions": ["8", "9", "10", "11", "12"]
+  },
+  "items": "div.attrax-vacancy-tile[data-jobid]",
+  "pagination": { "pageSize": 48, "maxPages": 25, "delayMs": 750 },
+  "intervalMinutes": 180,
+  "fields": {
+    "id": { "path": "", "attr": "data-jobid" },
+    "title": "a.attrax-vacancy-tile__title",
+    "location": ".attrax-vacancy-tile__location-freetext .attrax-vacancy-tile__item-value",
+    "url": { "path": "a.attrax-vacancy-tile__title", "attr": "href" }
+  },
+  // Tiles have no dates; each job page has schema.org JobPosting markup with datePosted.
+  "detail": { "type": "jsonld", "when": { "posted": "^$" }, "fields": { "posted": "datePosted" } }
+}

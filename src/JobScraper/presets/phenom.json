@@ -1,0 +1,29 @@
+{
+  // Phenom career sites (page source contains "phApp" / cdn.phenom). Site needs vars:
+  //   host   = careers.example.com
+  //   refNum = the "refNum" value in the page source (e.g. UCB1GLOBAL)
+  //   country, lang = from the site's URL path, e.g. careers.ucb.com/global/en/... -> country "global", lang "en"
+  "type": "json",
+  "request": {
+    "method": "POST",
+    "url": "https://{{host}}/widgets",
+    "headers": { "Accept": "application/json" },
+    "body": {
+      "lang": "{{lang}}_{{country}}", "deviceType": "desktop", "country": "{{country}}", "pageName": "search-results",
+      "ddoKey": "refineSearch", "sortBy": "", "subsearch": "", "from": "${offset}", "jobs": true, "counts": false,
+      "all_fields": [], "size": "${pageSize}", "clearAll": false, "jdsource": "facets", "isSliderEnable": false,
+      "pageId": "page20", "siteType": "external", "keywords": "", "global": true, "selected_fields": {}, "locationData": {},
+      "refNum": "{{refNum}}"
+    }
+  },
+  "items": "refineSearch.data.jobs",
+  "pagination": { "pageSize": 100, "maxPages": 40, "total": "refineSearch.totalHits" },
+  "fields": {
+    "id": "jobId",
+    "title": "title",
+    "location": "location|cityStateCountry",
+    "department": "category",
+    "url": { "path": "jobId", "format": "https://{{host}}/{{country}}/{{lang}}/job/{0}" },
+    "posted": { "path": "postedDate", "transform": "date" }
+  }
+}

@@ -1,0 +1,11 @@
+// Careers: fujifilmdiosynth.com  (workday, ~30 openings when added 2026-12-15)
+{
+  "name": "Fujifilm Diosynth Biotechnologies",
+  "company": "Fujifilm Diosynth Biotechnologies",
+  "preset": "workday",
+  "vars": {
+    "tenant": "fujifilm",
+    "wd": "wd3",
+    "site": "FLB_CS"
+  }
+}

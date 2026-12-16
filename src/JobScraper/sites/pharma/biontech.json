@@ -1,0 +1,9 @@
+// Careers: biontech.com  (successfactors, ~153 openings when added 2026-12-15)
+{
+  "name": "BioNTech",
+  "company": "BioNTech",
+  "preset": "successfactors",
+  "vars": {
+    "host": "jobs.biontech.com"
+  }
+}

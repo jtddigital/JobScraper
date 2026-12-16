@@ -1,0 +1,11 @@
+// Careers: premier-research.com  (workday, ~93 openings when added 2026-12-15)
+{
+  "name": "Premier Research",
+  "company": "Premier Research",
+  "preset": "workday",
+  "vars": {
+    "tenant": "premierresearch",
+    "wd": "wd12",
+    "site": "PremierResearch"
+  }
+}

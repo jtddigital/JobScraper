@@ -1,0 +1,205 @@
+using System.Net;
+using System.Text;
+using System.Text.RegularExpressions;
+using JobScraper.Jobs;
+using JobScraper.Templates;
+
+namespace JobScraper.Scraping;
+
+/// <summary>Runs one site template end to end: fetch (with paging), parse, filter, return postings.</summary>
+public sealed class SiteScraper(IHttpClientFactory httpFactory, ILogger<SiteScraper> logger)
+{
+    public const string HttpClientName = "scraper";
+
+    public async Task<IReadOnlyList<JobPosting>> ScrapeAsync(SiteTemplate t, CancellationToken ct) => (await ScrapeFullAsync(t, ct)).Jobs;
+
+    /// <summary>
+    /// Scrapes a site. <see cref="ScrapeResult.Listed"/> is everything the site listed (before the template's filters), and
+    /// <see cref="ScrapeResult.Complete"/> is false when a listing stopped at its page limit, so it may have had more jobs.
+    /// </summary>
+    public async Task<ScrapeResult> ScrapeFullAsync(SiteTemplate t, CancellationToken ct)
+    {
+        var parser = PageParsers.For(t);
+        var http = httpFactory.CreateClient(HttpClientName);
+        var results = new Dictionary<string, JobPosting>();
+        var complete = true;
+
+        // Partitions split one site into several listings (e.g. one per job function) for sites that stop paging after N pages.
+        var partitions = t.Request.Partitions is { Count: > 0 } p ? p : [""];
+        for (var n = 0; n < partitions.Count; n++)
+        {
+            if (n > 0 && t.Pagination?.DelayMs is > 0 and var d) await Task.Delay(d, ct);
+            complete &= await ScrapeListingAsync(t, parser, http, partitions[n], results, ct);
+        }
+
+        var listed = results.Values.ToList();
+        return new ScrapeResult(listed.Where(j => PassesFilters(j, t.Filters)).ToList(), listed, complete);
+    }
+
+    /// <summary>Returns false when it stopped at the page limit rather than at the end of the listing.</summary>
+    private async Task<bool> ScrapeListingAsync(SiteTemplate t, IPageParser parser, HttpClient http, string partition,
+        Dictionary<string, JobPosting> results, CancellationToken ct)
+    {
+        var paging = t.Pagination;
+        var pageSize = paging?.PageSize ?? 20;
+        var page = paging?.StartPage ?? 1;
+        var offset = 0;
+        var maxPages = paging is null ? 1 : Math.Max(1, paging.MaxPages);
+        var usesTokens = UsesPagingTokens(t);
+
+        var seenInListing = new HashSet<string>();
+        string? nextUrl = null;
+
+        for (var i = 0; i < maxPages; i++)
+        {
+            var last = i == maxPages - 1;
+            var url = nextUrl ?? Fill(t.Request.Url, page, offset, pageSize, partition);
+            var body = t.Request.Body is null ? null : Fill(t.Request.Body.ToJsonString(), page, offset, pageSize, partition);
+            var uri = new Uri(url);
+
+            var content = await FetchAsync(http, t, uri, body, ct);
+            var parsed = parser.Parse(content, uri, t);
+
+            var fresh = 0;
+            foreach (var fields in parsed.Items)
+            {
+                var job = JobPosting.FromFields(t.Name, t.Company, fields);
+                if (string.IsNullOrWhiteSpace(job.Title)) continue;
+                if (seenInListing.Add(job.DedupeKey)) fresh++;
+                results.TryAdd(job.DedupeKey, job);
+            }
+
+            logger.LogDebug("{Site} {Partition} page {Page}: {Count} items ({Fresh} new)", t.Name, partition, i + 1, parsed.Items.Count, fresh);
+
+            // Stop conditions: empty page, a page that repeats what we've seen (site ignores paging), or no way to page further.
+            if (parsed.Items.Count == 0 || fresh == 0 || paging is null) return true;
+            offset += parsed.Items.Count;
+            page++;
+            if (parsed.Total is > 0 and var total && offset >= total) return true; // some APIs (Workday) send total only on page 1
+
+            if (paging.NextSelector is not null)
+            {
+                if (parsed.NextUrl is null || parsed.NextUrl == url) return true;
+                nextUrl = parsed.NextUrl;
+            }
+            else if (!usesTokens) return true;
+
+            if (last) return false; // the page limit: there may be more jobs than were read
+            if (paging.DelayMs > 0) await Task.Delay(paging.DelayMs, ct);
+        }
+        return true;
+    }
+
+    /// <summary>
+    /// Runs the template's <see cref="DetailSpec"/> lookup for each job that needs one and returns the jobs with the values it found.
+    /// Call it only with jobs that are about to be recorded. Failed lookups leave a job as it was; after 5 failures in a row the
+    /// remaining jobs are passed through unchanged (they keep the listing's values), so a broken detail URL cannot stall a poll.
+    /// </summary>
+    public async Task<IReadOnlyList<JobPosting>> EnrichAsync(SiteTemplate t, IReadOnlyList<JobPosting> jobs, CancellationToken ct)
+    {
+        if (t.Detail is not { } d || jobs.Count == 0) return jobs;
+
+        var http = httpFactory.CreateClient(HttpClientName);
+        var accept = d.Type == "json"
+            ? t.Request.Headers.Where(h => !h.Key.Equals("Content-Type", StringComparison.OrdinalIgnoreCase))
+            : [new KeyValuePair<string, string>("Accept", "text/html,application/xhtml+xml")];
+        var result = new List<JobPosting>(jobs.Count);
+        int looked = 0, failedInARow = 0, failed = 0;
+
+        foreach (var job in jobs)
+        {
+            if (failedInARow >= 5 || !NeedsDetail(job, d))
+            {
+                result.Add(job);
+                continue;
+            }
+            if (looked++ > 0 && d.DelayMs > 0) await Task.Delay(d.DelayMs, ct);
+            try
+            {
+                var uri = new Uri(d.Url.Replace("${id}", job.Id ?? "").Replace("${url}", job.Url ?? ""));
+                var content = await SendAsync(http, t.Name, HttpMethod.Get, uri, accept, null, null, ct);
+                result.Add(job.WithValues(DetailParser.Parse(content, uri, d)));
+                failedInARow = 0;
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
+            {
+                logger.LogDebug("{Site}: detail lookup failed for {Id}: {Error}", t.Name, job.Id ?? job.Url, ex.Message);
+                result.Add(job);
+                failed++;
+                if (++failedInARow == 5)
+                    logger.LogWarning("{Site}: 5 detail lookups failed in a row ({Error}); skipping the rest this poll", t.Name, ex.Message);
+            }
+        }
+
+        if (looked > 0) logger.LogDebug("{Site}: {Looked} detail lookups, {Failed} failed", t.Name, looked, failed);
+        return result;
+    }
+
+    public static bool NeedsDetail(JobPosting job, DetailSpec d) =>
+        d.When.All(w => Regex.IsMatch(job.Get(w.Key) ?? "", w.Value, RegexOptions.IgnoreCase, TimeSpan.FromSeconds(1)));
+
+    private Task<string> FetchAsync(HttpClient http, SiteTemplate t, Uri uri, string? body, CancellationToken ct) =>
+        SendAsync(http, t.Name, new HttpMethod(t.Request.Method.ToUpperInvariant()), uri,
+            t.Request.Headers.Where(h => !h.Key.Equals("Content-Type", StringComparison.OrdinalIgnoreCase)),
+            body, t.Request.Headers.GetValueOrDefault("Content-Type"), ct);
+
+    private async Task<string> SendAsync(HttpClient http, string site, HttpMethod method, Uri uri, IEnumerable<KeyValuePair<string, string>> headers,
+        string? body, string? contentType, CancellationToken ct)
+    {
+        for (var attempt = 1; ; attempt++)
+        {
+            using var req = new HttpRequestMessage(method, uri);
+            foreach (var (k, v) in headers)
+            {
+                req.Headers.Remove(k);
+                if (!req.Headers.TryAddWithoutValidation(k, v))
+                    logger.LogWarning("{Site}: could not set header {Header}", site, k);
+            }
+            if (body is not null)
+            {
+                req.Content = new StringContent(body, Encoding.UTF8, "application/json");
+                if (contentType is not null)
+                    req.Content.Headers.ContentType = System.Net.Http.Headers.MediaTypeHeaderValue.Parse(contentType);
+            }
+
+            using var resp = await http.SendAsync(req, ct);
+            if (resp.IsSuccessStatusCode) return await resp.Content.ReadAsStringAsync(ct);
+
+            var retryable = resp.StatusCode is HttpStatusCode.TooManyRequests or >= HttpStatusCode.InternalServerError;
+            if (!retryable || attempt >= 3)
+                throw new HttpRequestException($"{(int)resp.StatusCode} {resp.ReasonPhrase} from {uri}", null, resp.StatusCode);
+
+            var wait = resp.Headers.RetryAfter?.Delta ?? TimeSpan.FromSeconds(5 * attempt);
+            logger.LogWarning("{Site}: {Status} from {Uri}, retrying in {Wait}s", site, (int)resp.StatusCode, uri, wait.TotalSeconds);
+            await Task.Delay(wait, ct);
+        }
+    }
+
+    private static bool UsesPagingTokens(SiteTemplate t)
+    {
+        var text = t.Request.Url + t.Request.Body?.ToJsonString();
+        return text.Contains("${page}") || text.Contains("${offset}");
+    }
+
+    /// <summary>Replaces runtime paging tokens. A quoted token in a JSON body (<c>"${offset}"</c>) becomes a bare number.</summary>
+    public sealed record ScrapeResult(IReadOnlyList<JobPosting> Jobs, IReadOnlyList<JobPosting> Listed, bool Complete);
+
+    private static string Fill(string s, int page, int offset, int pageSize, string partition)
+    {
+        foreach (var (name, value) in new[] { ("page", page), ("offset", offset), ("pageSize", pageSize) })
+            s = s.Replace($"\"${{{name}}}\"", value.ToString()).Replace($"${{{name}}}", value.ToString());
+        return s.Replace("${partition}", partition);
+    }
+
+    private static bool PassesFilters(JobPosting j, FilterSpec? f)
+    {
+        if (f is null) return true;
+        static bool Any(string? text, List<string> terms) =>
+            text is not null && terms.Any(term => text.Contains(term, StringComparison.OrdinalIgnoreCase));
+
+        if (f.TitleInclude.Count > 0 && !Any(j.Title, f.TitleInclude)) return false;
+        if (f.TitleExclude.Count > 0 && Any(j.Title, f.TitleExclude)) return false;
+        if (f.LocationInclude.Count > 0 && !Any(j.Location, f.LocationInclude)) return false;
+        return true;
+    }
+}

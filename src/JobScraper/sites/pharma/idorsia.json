@@ -1,0 +1,9 @@
+// Careers: idorsia.com  (successfactors, ~6 openings when added 2026-12-15)
+{
+  "name": "Idorsia",
+  "company": "Idorsia",
+  "preset": "successfactors",
+  "vars": {
+    "host": "careers.idorsia.com"
+  }
+}

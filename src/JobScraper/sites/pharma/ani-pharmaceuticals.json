@@ -1,0 +1,10 @@
+// Careers: anipharmaceuticals.com  (oracle, ~36 openings when added 2026-12-15)
+{
+  "name": "ANI Pharmaceuticals",
+  "company": "ANI Pharmaceuticals",
+  "preset": "oracle",
+  "vars": {
+    "host": "iboijb.fa.ocs.oraclecloud.com",
+    "site": "CX_1003"
+  }
+}

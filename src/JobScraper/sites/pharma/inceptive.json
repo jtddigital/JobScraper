@@ -1,0 +1,9 @@
+// Careers: inceptive.life  (greenhouse, ~8 openings when added 2026-12-15)
+{
+  "name": "Inceptive",
+  "company": "Inceptive",
+  "preset": "greenhouse",
+  "vars": {
+    "board": "inceptive"
+  }
+}

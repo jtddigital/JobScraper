@@ -1,0 +1,9 @@
+// Careers: scholarrock.com  (lever, ~28 openings when added 2026-12-15)
+{
+  "name": "Scholar Rock",
+  "company": "Scholar Rock",
+  "preset": "lever",
+  "vars": {
+    "company": "scholarrock"
+  }
+}

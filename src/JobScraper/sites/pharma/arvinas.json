@@ -1,0 +1,9 @@
+// Careers: arvinas.com  (greenhouse, ~3 openings when added 2026-12-15)
+{
+  "name": "Arvinas",
+  "company": "Arvinas",
+  "preset": "greenhouse",
+  "vars": {
+    "board": "arvinas"
+  }
+}

@@ -1,0 +1,11 @@
+// Careers: travere.com  (workday, ~35 openings when added 2026-12-15)
+{
+  "name": "Travere Therapeutics",
+  "company": "Travere Therapeutics",
+  "preset": "workday",
+  "vars": {
+    "tenant": "travere",
+    "wd": "wd1",
+    "site": "TravereCareers"
+  }
+}

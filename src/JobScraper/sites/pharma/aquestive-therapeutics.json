@@ -1,0 +1,10 @@
+// Careers: aquestive.com  (ukg, ~17 openings when added 2026-12-15)
+{
+  "name": "Aquestive Therapeutics",
+  "company": "Aquestive Therapeutics",
+  "preset": "ukg",
+  "vars": {
+    "tenant": "AQU1000AQUE",
+    "board": "8a380b89-3c6f-4511-8697-2fe5c64de6ac"
+  }
+}

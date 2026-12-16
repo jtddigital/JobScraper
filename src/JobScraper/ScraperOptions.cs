@@ -1,0 +1,26 @@
+namespace JobScraper;
+
+public sealed class ScraperOptions
+{
+    public const string Section = "Scraper";
+
+    /// <summary>Folder of site templates (one or more sites per *.json). Re-read every cycle, so edits apply without a restart.</summary>
+    public string SitesDirectory { get; set; } = "sites";
+
+    /// <summary>Folder of shared presets (greenhouse.json, lever.json, ...) that site files can reference.</summary>
+    public string PresetsDirectory { get; set; } = "presets";
+
+    public string OutputCsv { get; set; } = "output/jobs.csv";
+
+    /// <summary>Default minutes between polls of a site; a template's intervalMinutes overrides it.</summary>
+    public int DefaultIntervalMinutes { get; set; } = 60;
+
+    /// <summary>How often the scheduler wakes to check which sites are due.</summary>
+    public int TickSeconds { get; set; } = 30;
+
+    public int MaxConcurrency { get; set; } = 4;
+
+    public int RequestTimeoutSeconds { get; set; } = 60;
+
+    public string UserAgent { get; set; } = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) JobScraper/1.0";
+}

@@ -1,0 +1,9 @@
+// Careers: collegiumpharma.com  (greenhouse, ~10 openings when added 2026-12-15)
+{
+  "name": "Collegium Pharmaceutical",
+  "company": "Collegium Pharmaceutical",
+  "preset": "greenhouse",
+  "vars": {
+    "board": "collegiumpharma"
+  }
+}

@@ -1,0 +1,9 @@
+// Careers: abcellera.com  (greenhouse, ~35 openings when added 2026-12-15)
+{
+  "name": "AbCellera",
+  "company": "AbCellera",
+  "preset": "greenhouse",
+  "vars": {
+    "board": "abcellera"
+  }
+}

@@ -1,0 +1,10 @@
+// Careers: omeros.com  (oracle, ~15 openings when added 2026-12-15)
+{
+  "name": "Omeros",
+  "company": "Omeros",
+  "preset": "oracle",
+  "vars": {
+    "host": "effy.fa.us6.oraclecloud.com",
+    "site": "CX"
+  }
+}

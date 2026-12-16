@@ -1,0 +1,9 @@
+// Careers: vir.bio  (greenhouse, ~23 openings when added 2026-12-15)
+{
+  "name": "Vir Biotechnology",
+  "company": "Vir Biotechnology",
+  "preset": "greenhouse",
+  "vars": {
+    "board": "virbiotechnologyinc"
+  }
+}

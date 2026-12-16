@@ -1,0 +1,9 @@
+// Careers: apotex.com  (successfactors, ~63 openings when added 2026-12-15)
+{
+  "name": "Apotex",
+  "company": "Apotex",
+  "preset": "successfactors",
+  "vars": {
+    "host": "careers.apotex.com"
+  }
+}

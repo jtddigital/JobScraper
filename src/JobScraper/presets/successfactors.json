@@ -1,0 +1,22 @@
+{
+  // SAP SuccessFactors career sites (jobs.example.com/search/?q=  with /job/<title>/<id>/ links).
+  // Handles both the table layout (tr.data-row) and the tile layout (li.job-tile). Site needs vars: host.
+  "type": "html",
+  "vars": { "locale": "en_US" },
+  "request": { "url": "https://{{host}}/search/?q=&locale={{locale}}&startrow=${offset}" },
+  "items": "tr.data-row, li.job-tile",
+  "pagination": { "pageSize": 25, "maxPages": 80, "delayMs": 750 },
+  "fields": {
+    "id": { "path": "a.jobTitle-link", "attr": "href", "regex": "/(\\d+)/?$" },
+    "title": "a.jobTitle-link",
+    "location": ".colLocation .jobLocation, .sub-section-desktop [id$='section-location-value']",
+    "url": { "path": "a.jobTitle-link", "attr": "href" },
+    "posted": { "path": ".colDate .jobDate, .sub-section-desktop [id$='section-date-value']", "transform": "date" }
+  },
+  // The tile layout shows no date; the job page carries it as <meta itemprop="datePosted">.
+  "detail": {
+    "type": "html",
+    "when": { "posted": "^$" },
+    "fields": { "posted": { "path": "[itemprop=datePosted]", "attr": "content" } }
+  }
+}

@@ -1,0 +1,9 @@
+// Careers: lyell.com  (greenhouse, ~9 openings when added 2026-12-15)
+{
+  "name": "Lyell Immunopharma",
+  "company": "Lyell Immunopharma",
+  "preset": "greenhouse",
+  "vars": {
+    "board": "lyellimmunopharma"
+  }
+}

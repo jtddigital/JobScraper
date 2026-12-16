@@ -1,0 +1,9 @@
+// Careers: flagshippioneering.com  (greenhouse, ~115 openings when added 2026-12-15)
+{
+  "name": "Flagship Pioneering",
+  "company": "Flagship Pioneering",
+  "preset": "greenhouse",
+  "vars": {
+    "board": "flagshippioneeringinc"
+  }
+}

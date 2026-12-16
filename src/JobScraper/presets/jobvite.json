@@ -1,0 +1,15 @@
+{
+  // Jobvite career sites (jobs.jobvite.com/<company>/jobs). Site needs vars: company.
+  "type": "html",
+  "request": { "url": "https://jobs.jobvite.com/{{company}}/jobs" },
+  "items": "table.jv-job-list tbody tr",
+  "pagination": { "nextSelector": "a.jv-pagination-next", "maxPages": 20, "delayMs": 750 },
+  "fields": {
+    "id": { "path": "td.jv-job-list-name a", "attr": "href", "regex": "/job/([A-Za-z0-9]+)" },
+    "title": "td.jv-job-list-name a",
+    "location": "td.jv-job-list-location",
+    "url": { "path": "td.jv-job-list-name a", "attr": "href" }
+  },
+  // The list has no dates; each job page has schema.org JobPosting markup with datePosted.
+  "detail": { "type": "jsonld", "when": { "posted": "^$" }, "fields": { "posted": "datePosted" } }
+}

@@ -1,0 +1,12 @@
+// Careers: iqvia.com  (workday, ~1965 openings when added 2026-12-15)
+{
+  "name": "IQVIA",
+  "company": "IQVIA",
+  "preset": "workday",
+  "vars": {
+    "tenant": "iqvia",
+    "wd": "wd1",
+    "site": "IQVIA"
+  },
+  "intervalMinutes": 180
+}

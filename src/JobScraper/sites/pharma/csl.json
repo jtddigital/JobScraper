@@ -1,0 +1,11 @@
+// Careers: csl.com  (workday, ~161 openings when added 2026-12-15)
+{
+  "name": "CSL",
+  "company": "CSL",
+  "preset": "workday",
+  "vars": {
+    "tenant": "csl",
+    "wd": "wd1",
+    "site": "CSL_External"
+  }
+}

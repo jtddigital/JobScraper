@@ -1,0 +1,9 @@
+// Careers: prokidney.com  (greenhouse, ~8 openings when added 2026-12-15)
+{
+  "name": "ProKidney",
+  "company": "ProKidney",
+  "preset": "greenhouse",
+  "vars": {
+    "board": "prokidney"
+  }
+}

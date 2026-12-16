@@ -1,0 +1,13 @@
+// Careers: merckgroup.com  (phenom, ~912 openings when added 2026-12-15)
+{
+  "name": "Merck KGaA",
+  "company": "Merck KGaA",
+  "preset": "phenom",
+  "vars": {
+    "host": "careers.emdgroup.com",
+    "refNum": "MQAEGZUS",
+    "country": "us",
+    "lang": "en"
+  },
+  "intervalMinutes": 180
+}

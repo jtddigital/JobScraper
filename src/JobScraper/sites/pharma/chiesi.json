@@ -1,0 +1,9 @@
+// Careers: chiesi.com  (successfactors, ~123 openings when added 2026-12-15)
+{
+  "name": "Chiesi",
+  "company": "Chiesi",
+  "preset": "successfactors",
+  "vars": {
+    "host": "careers.chiesi.com"
+  }
+}

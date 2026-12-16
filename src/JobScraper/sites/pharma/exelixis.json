@@ -1,0 +1,11 @@
+// Careers: exelixis.com  (workday, ~72 openings when added 2026-12-15)
+{
+  "name": "Exelixis",
+  "company": "Exelixis",
+  "preset": "workday",
+  "vars": {
+    "tenant": "exelixis",
+    "wd": "wd1",
+    "site": "Exel"
+  }
+}

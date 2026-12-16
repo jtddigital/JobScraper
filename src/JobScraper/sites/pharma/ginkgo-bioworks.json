@@ -1,0 +1,9 @@
+// Careers: ginkgobioworks.com  (greenhouse, ~16 openings when added 2026-12-15)
+{
+  "name": "Ginkgo Bioworks",
+  "company": "Ginkgo Bioworks",
+  "preset": "greenhouse",
+  "vars": {
+    "board": "ginkgobioworks"
+  }
+}

@@ -1,0 +1,10 @@
+// Careers: macrogenics.com  (ukg, ~3 openings when added 2026-12-15)
+{
+  "name": "MacroGenics",
+  "company": "MacroGenics",
+  "preset": "ukg",
+  "vars": {
+    "tenant": "MAC1011MGEN",
+    "board": "89a052a3-e089-4f02-bcf1-3175048463c9"
+  }
+}

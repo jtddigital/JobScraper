@@ -1,0 +1,10 @@
+// Careers: orion.fi  (oracle, ~31 openings when added 2026-12-15)
+{
+  "name": "Orion Pharma",
+  "company": "Orion Pharma",
+  "preset": "oracle",
+  "vars": {
+    "host": "fa-esaq-saasfaprod1.fa.ocs.oraclecloud.com",
+    "site": "OrionCareers"
+  }
+}

@@ -1,0 +1,11 @@
+// Careers: madrigalpharma.com  (workday, ~77 openings when added 2026-12-15)
+{
+  "name": "Madrigal Pharmaceuticals",
+  "company": "Madrigal Pharmaceuticals",
+  "preset": "workday",
+  "vars": {
+    "tenant": "madrigalpharma",
+    "wd": "wd501",
+    "site": "Madrigal"
+  }
+}

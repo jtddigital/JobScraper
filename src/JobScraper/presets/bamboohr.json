@@ -1,0 +1,21 @@
+{
+  // BambooHR (<company>.bamboohr.com/careers). Site needs vars: company (the subdomain).
+  "type": "json",
+  "request": { "url": "https://{{company}}.bamboohr.com/careers/list" },
+  "items": "result",
+  "fields": {
+    "id": "id",
+    "title": "jobOpeningName",
+    "location": "atsLocation.city|location.city + atsLocation.state|location.state + atsLocation.country",
+    "department": "departmentLabel",
+    "url": { "path": "id", "format": "https://{{company}}.bamboohr.com/careers/{0}" }
+  },
+  // The list has no dates; each job's detail endpoint has datePosted.
+  "detail": {
+    "url": "https://{{company}}.bamboohr.com/careers/${id}/detail",
+    "when": { "posted": "^$" },
+    "fields": { "posted": "result.jobOpening.datePosted" }
+  },
+  // For AI analysis: the job page is a script app; the detail endpoint has the description.
+  "posting": { "url": "https://{{company}}.bamboohr.com/careers/${id}/detail", "type": "json", "path": "result.jobOpening.description" }
+}

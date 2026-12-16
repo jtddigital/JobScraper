@@ -1,0 +1,9 @@
+// Careers: iambic.ai  (ashby, ~23 openings when added 2026-12-15)
+{
+  "name": "Iambic Therapeutics",
+  "company": "Iambic Therapeutics",
+  "preset": "ashby",
+  "vars": {
+    "board": "iambic-therapeutics"
+  }
+}

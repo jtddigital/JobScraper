@@ -1,0 +1,11 @@
+// Careers: pierre-fabre.com  (workday, ~284 openings when added 2026-12-15)
+{
+  "name": "Pierre Fabre",
+  "company": "Pierre Fabre",
+  "preset": "workday",
+  "vars": {
+    "tenant": "pierrefabre",
+    "wd": "wd3",
+    "site": "External_Career_Site"
+  }
+}

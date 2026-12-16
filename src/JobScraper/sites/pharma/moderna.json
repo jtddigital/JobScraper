@@ -1,0 +1,16 @@
+// Careers: modernatx.com  (workday, ~234 openings when added 2026-12-15)
+{
+  "name": "Moderna",
+  "company": "Moderna",
+  "preset": "workday",
+  "vars": {
+    "tenant": "modernatx",
+    "wd": "wd1",
+    "site": "M_tx"
+  },
+  // Moderna's Workday sends location/department in bulletFields instead of locationsText
+  "fields": {
+    "location": "bulletFields[0]",
+    "department": "bulletFields[1]"
+  }
+}

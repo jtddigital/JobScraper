@@ -1,0 +1,9 @@
+// Careers: treeline.bio  (greenhouse, ~6 openings when added 2026-12-15)
+{
+  "name": "Treeline Biosciences",
+  "company": "Treeline Biosciences",
+  "preset": "greenhouse",
+  "vars": {
+    "board": "treelinebiosciences"
+  }
+}

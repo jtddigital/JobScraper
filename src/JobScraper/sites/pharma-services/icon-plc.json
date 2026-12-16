@@ -1,0 +1,10 @@
+// Careers: iconplc.com  (radancy, ~919 openings when added 2026-12-15)
+{
+  "name": "ICON plc",
+  "company": "ICON plc",
+  "preset": "radancy",
+  "vars": {
+    "host": "careers.iconplc.com"
+  },
+  "intervalMinutes": 180
+}

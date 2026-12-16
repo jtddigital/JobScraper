@@ -1,0 +1,9 @@
+// Careers: immunome.com  (greenhouse, ~14 openings when added 2026-12-15)
+{
+  "name": "Immunome",
+  "company": "Immunome",
+  "preset": "greenhouse",
+  "vars": {
+    "board": "immunomeinc"
+  }
+}

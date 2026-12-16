@@ -1,0 +1,9 @@
+// Careers: insitro.com  (ashby, ~14 openings when added 2026-12-15)
+{
+  "name": "insitro",
+  "company": "insitro",
+  "preset": "ashby",
+  "vars": {
+    "board": "insitro"
+  }
+}

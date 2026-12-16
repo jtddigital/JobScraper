@@ -1,0 +1,10 @@
+// Careers: ionis.com  (ukg, ~46 openings when added 2026-12-15)
+{
+  "name": "Ionis Pharmaceuticals",
+  "company": "Ionis Pharmaceuticals",
+  "preset": "ukg",
+  "vars": {
+    "tenant": "ISI1000ISIS",
+    "board": "14a66400-68fa-4847-8593-af776328cfd2"
+  }
+}

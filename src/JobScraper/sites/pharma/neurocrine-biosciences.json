@@ -1,0 +1,11 @@
+// Careers: neurocrine.com  (workday, ~152 openings when added 2026-12-15)
+{
+  "name": "Neurocrine Biosciences",
+  "company": "Neurocrine Biosciences",
+  "preset": "workday",
+  "vars": {
+    "tenant": "neurocrine",
+    "wd": "wd5",
+    "site": "Neurocrinecareers"
+  }
+}

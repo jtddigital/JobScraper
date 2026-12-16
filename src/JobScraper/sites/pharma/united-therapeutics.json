@@ -1,0 +1,18 @@
+// Careers: unither.com  (workday, ~68 openings when added 2026-12-15). The host says "vhr-unither" but the API path needs
+// "vhr_unither", so the listing and detail URLs are overridden; everything else comes from the workday preset.
+{
+  "name": "United Therapeutics",
+  "company": "United Therapeutics",
+  "preset": "workday",
+  "vars": {
+    "tenant": "vhr-unither",
+    "wd": "wd5",
+    "site": "External"
+  },
+  "request": {
+    "url": "https://vhr-unither.wd5.myworkdayjobs.com/wday/cxs/vhr_unither/External/jobs"
+  },
+  "detail": {
+    "url": "https://vhr-unither.wd5.myworkdayjobs.com/wday/cxs/vhr_unither/External${id}"
+  }
+}

@@ -1,0 +1,11 @@
+// Careers: sarepta.com  (workday, ~23 openings when added 2026-12-15)
+{
+  "name": "Sarepta Therapeutics",
+  "company": "Sarepta Therapeutics",
+  "preset": "workday",
+  "vars": {
+    "tenant": "sarepta",
+    "wd": "wd5",
+    "site": "sarepta_external"
+  }
+}

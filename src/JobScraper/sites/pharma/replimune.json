@@ -1,0 +1,9 @@
+// Careers: replimune.com  (ashby, ~61 openings when added 2026-12-15)
+{
+  "name": "Replimune",
+  "company": "Replimune",
+  "preset": "ashby",
+  "vars": {
+    "board": "replimune"
+  }
+}

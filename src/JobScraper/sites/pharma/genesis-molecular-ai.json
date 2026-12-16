@@ -1,0 +1,9 @@
+// Careers: genesistherapeutics.ai (formerly Genesis Therapeutics)  (ashby, ~9 openings when added 2026-12-15)
+{
+  "name": "Genesis Molecular AI",
+  "company": "Genesis Molecular AI",
+  "preset": "ashby",
+  "vars": {
+    "board": "genesis-molecular-ai"
+  }
+}

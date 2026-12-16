@@ -1,0 +1,11 @@
+// Careers: agcbio.com  (workday, ~31 openings when added 2026-12-15)
+{
+  "name": "AGC Biologics",
+  "company": "AGC Biologics",
+  "preset": "workday",
+  "vars": {
+    "tenant": "agcbio",
+    "wd": "wd5",
+    "site": "agcbio_careers"
+  }
+}

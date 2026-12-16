@@ -1,0 +1,9 @@
+// Careers: adaptivebiotech.com  (greenhouse, ~25 openings when added 2026-12-15)
+{
+  "name": "Adaptive Biotechnologies",
+  "company": "Adaptive Biotechnologies",
+  "preset": "greenhouse",
+  "vars": {
+    "board": "adaptivebiotechnologies"
+  }
+}

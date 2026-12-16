@@ -1,0 +1,12 @@
+// Careers: sanofi.com  (workday, ~1189 openings when added 2026-12-15)
+{
+  "name": "Sanofi",
+  "company": "Sanofi",
+  "preset": "workday",
+  "vars": {
+    "tenant": "sanofi",
+    "wd": "wd3",
+    "site": "SanofiCareers"
+  },
+  "intervalMinutes": 180
+}

@@ -1,0 +1,9 @@
+// Careers: bicara.com  (ashby, ~5 openings when added 2026-12-15)
+{
+  "name": "Bicara Therapeutics",
+  "company": "Bicara Therapeutics",
+  "preset": "ashby",
+  "vars": {
+    "board": "bicara-therapeutics"
+  }
+}

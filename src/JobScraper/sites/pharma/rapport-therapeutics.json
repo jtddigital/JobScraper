@@ -1,0 +1,9 @@
+// Careers: rapportrx.com  (greenhouse, ~12 openings when added 2026-12-15)
+{
+  "name": "Rapport Therapeutics",
+  "company": "Rapport Therapeutics",
+  "preset": "greenhouse",
+  "vars": {
+    "board": "rapporttherapeutics"
+  }
+}

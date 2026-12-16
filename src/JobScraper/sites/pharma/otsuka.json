@@ -1,0 +1,20 @@
+// Careers: otsuka-us.com  (workday, ~137 openings when added 2026-12-15). The host says "vhr-otsuka" but the API path needs
+// "vhr_otsuka", so the listing and detail URLs are overridden; everything else comes from the workday preset.
+// Its listing puts the location in bulletFields when locationsText is missing.
+{
+  "name": "Otsuka",
+  "company": "Otsuka",
+  "preset": "workday",
+  "vars": {
+    "tenant": "vhr-otsuka",
+    "wd": "wd1",
+    "site": "External"
+  },
+  "request": {
+    "url": "https://vhr-otsuka.wd1.myworkdayjobs.com/wday/cxs/vhr_otsuka/External/jobs"
+  },
+  "fields": { "location": "locationsText|bulletFields[0]" },
+  "detail": {
+    "url": "https://vhr-otsuka.wd1.myworkdayjobs.com/wday/cxs/vhr_otsuka/External${id}"
+  }
+}

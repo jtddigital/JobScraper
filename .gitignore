@@ -1,0 +1,13 @@
+bin/
+obj/
+.vs/
+*.user
+src/JobScraper/output/
+src/JobScraper/[Oo]utput/
+
+# Personal AI inputs (resume, context, history); only the example template is shared
+src/JobScraper/[Aa][Ii]/*
+!src/JobScraper/[Aa][Ii]/*.example.md
+
+# Claude Code per-machine settings
+.claude/settings.local.json

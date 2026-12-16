@@ -1,0 +1,9 @@
+// Careers: valohealth.com  (greenhouse, ~3 openings when added 2026-12-15)
+{
+  "name": "Valo Health",
+  "company": "Valo Health",
+  "preset": "greenhouse",
+  "vars": {
+    "board": "valohealth"
+  }
+}

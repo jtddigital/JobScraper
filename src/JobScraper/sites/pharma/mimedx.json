@@ -1,0 +1,10 @@
+// Careers: mimedx.com  (ukg, ~14 openings when added 2026-12-15)
+{
+  "name": "MiMedx",
+  "company": "MiMedx",
+  "preset": "ukg",
+  "vars": {
+    "tenant": "MIM1000MMEDX",
+    "board": "1d9bee39-4128-4512-aa23-005f0e124469"
+  }
+}

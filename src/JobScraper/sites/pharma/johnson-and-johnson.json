@@ -1,0 +1,12 @@
+// Careers: jnj.com  (workday, ~1546 openings when added 2026-12-15)
+{
+  "name": "Johnson & Johnson",
+  "company": "Johnson & Johnson",
+  "preset": "workday",
+  "vars": {
+    "tenant": "jj",
+    "wd": "wd5",
+    "site": "JJ"
+  },
+  "intervalMinutes": 180
+}

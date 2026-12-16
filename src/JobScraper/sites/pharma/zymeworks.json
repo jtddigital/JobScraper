@@ -1,0 +1,9 @@
+// Careers: zymeworks.com  (rippling, ~8 openings when added 2026-12-15)
+{
+  "name": "Zymeworks",
+  "company": "Zymeworks",
+  "preset": "rippling",
+  "vars": {
+    "board": "zymeworks-careers"
+  }
+}

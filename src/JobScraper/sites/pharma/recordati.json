@@ -1,0 +1,9 @@
+// Careers: recordati.com  (successfactors, ~95 openings when added 2026-12-15)
+{
+  "name": "Recordati",
+  "company": "Recordati",
+  "preset": "successfactors",
+  "vars": {
+    "host": "careers.recordati.com"
+  }
+}

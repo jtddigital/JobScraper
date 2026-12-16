@@ -1,0 +1,11 @@
+// Careers: crinetics.com  (workday, ~1 openings when added 2026-12-15)
+{
+  "name": "Crinetics Pharmaceuticals",
+  "company": "Crinetics Pharmaceuticals",
+  "preset": "workday",
+  "vars": {
+    "tenant": "crinetics",
+    "wd": "wd12",
+    "site": "CrineticsCareers"
+  }
+}

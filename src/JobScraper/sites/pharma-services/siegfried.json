@@ -1,0 +1,11 @@
+// Careers: siegfried.ch  (workday, ~52 openings when added 2026-12-15)
+{
+  "name": "Siegfried",
+  "company": "Siegfried",
+  "preset": "workday",
+  "vars": {
+    "tenant": "siegfried",
+    "wd": "wd103",
+    "site": "external"
+  }
+}

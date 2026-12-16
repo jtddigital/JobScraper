@@ -1,0 +1,9 @@
+// Careers: emergentbiosolutions.com  (successfactors, ~25 openings when added 2026-12-15)
+{
+  "name": "Emergent BioSolutions",
+  "company": "Emergent BioSolutions",
+  "preset": "successfactors",
+  "vars": {
+    "host": "careers.emergentbiosolutions.com"
+  }
+}

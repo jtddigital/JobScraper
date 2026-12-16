@@ -1,0 +1,9 @@
+// Careers: erasca.com  (greenhouse, ~4 openings when added 2026-12-15)
+{
+  "name": "Erasca",
+  "company": "Erasca",
+  "preset": "greenhouse",
+  "vars": {
+    "board": "erasca"
+  }
+}

@@ -1,0 +1,10 @@
+// Careers: novotech-cro.com  (oracle, ~85 openings when added 2026-12-15)
+{
+  "name": "Novotech",
+  "company": "Novotech",
+  "preset": "oracle",
+  "vars": {
+    "host": "fa-euzi-saasfaprod1.fa.ocs.oraclecloud.com",
+    "site": "CX_1"
+  }
+}

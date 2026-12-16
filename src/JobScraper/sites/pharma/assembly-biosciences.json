@@ -1,0 +1,9 @@
+// Careers: assemblybio.com  (bamboohr, ~2 openings when added 2026-12-15)
+{
+  "name": "Assembly Biosciences",
+  "company": "Assembly Biosciences",
+  "preset": "bamboohr",
+  "vars": {
+    "company": "assemblybioinc"
+  }
+}

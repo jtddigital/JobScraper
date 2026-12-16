@@ -1,0 +1,9 @@
+// Careers: lila.ai  (greenhouse, ~99 openings when added 2026-12-15)
+{
+  "name": "Lila Sciences",
+  "company": "Lila Sciences",
+  "preset": "greenhouse",
+  "vars": {
+    "board": "lilasciences"
+  }
+}

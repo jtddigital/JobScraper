@@ -1,0 +1,11 @@
+// Careers: altasciences.com  (workday, ~104 openings when added 2026-12-15)
+{
+  "name": "Altasciences",
+  "company": "Altasciences",
+  "preset": "workday",
+  "vars": {
+    "tenant": "altasciences",
+    "wd": "wd1",
+    "site": "Careers"
+  }
+}

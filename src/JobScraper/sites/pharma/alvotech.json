@@ -1,0 +1,11 @@
+// Careers: alvotech.com  (workday, ~13 openings when added 2026-12-15)
+{
+  "name": "Alvotech",
+  "company": "Alvotech",
+  "preset": "workday",
+  "vars": {
+    "tenant": "alvotech",
+    "wd": "wd103",
+    "site": "Alvotech_Careers"
+  }
+}

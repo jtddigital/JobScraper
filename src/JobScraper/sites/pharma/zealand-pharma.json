@@ -1,0 +1,11 @@
+// Careers: zealandpharma.com  (workday, ~9 openings when added 2026-12-15)
+{
+  "name": "Zealand Pharma",
+  "company": "Zealand Pharma",
+  "preset": "workday",
+  "vars": {
+    "tenant": "zealandpharma",
+    "wd": "wd3",
+    "site": "External"
+  }
+}

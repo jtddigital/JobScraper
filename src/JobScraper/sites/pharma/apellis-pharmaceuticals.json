@@ -1,0 +1,11 @@
+// Careers: apellis.com  (workday, ~8 openings when added 2026-12-15)
+{
+  "name": "Apellis Pharmaceuticals",
+  "company": "Apellis Pharmaceuticals",
+  "preset": "workday",
+  "vars": {
+    "tenant": "teamapellis",
+    "wd": "wd108",
+    "site": "ApellisCareers"
+  }
+}

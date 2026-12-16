@@ -1,0 +1,9 @@
+// Careers: annexonbio.com  (greenhouse, ~9 openings when added 2026-12-15)
+{
+  "name": "Annexon Biosciences",
+  "company": "Annexon Biosciences",
+  "preset": "greenhouse",
+  "vars": {
+    "board": "annexonbioscience"
+  }
+}

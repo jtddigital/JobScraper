@@ -1,0 +1,9 @@
+// Careers: tangotx.com  (greenhouse, ~13 openings when added 2026-12-15)
+{
+  "name": "Tango Therapeutics",
+  "company": "Tango Therapeutics",
+  "preset": "greenhouse",
+  "vars": {
+    "board": "tangotherapeutics"
+  }
+}
