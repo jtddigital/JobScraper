@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.0.3
+
+- Analyze this job: paste the job description into the dialog to analyze from it instead of reading the site.
+- Postings are read one at a time per site, spaced out, and a site that answers 423 or 429 (limiting requests) is retried
+  after the wait it asks for. A job whose site still refuses isn't sent to Claude; it's listed as failed, to run again.
+- The page's files are checked on every load, so an update never shows a stale page.
+
 ## 1.0.2
 
 - Mark jobs ✓ applied or ✕ not interested (Status column, job details); filter and sort by it.

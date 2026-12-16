@@ -692,6 +692,65 @@ def cmd_ha_scenarios(start, proxy_port, core_port, data, config, log_path, ha_ch
         stop(p)
 
 
+def cmd_posting(scratch):
+    """Analysis when the career site limits requests (HTTP 423), and with a pasted job description."""
+    app = app_dir(scratch)
+    out = os.path.join(app, "output")
+    for name in os.listdir(out):
+        if os.path.isfile(os.path.join(out, name)):
+            os.remove(os.path.join(out, name))
+    sites = os.path.join(app, "postingsites")
+    os.makedirs(sites, exist_ok=True)
+    json.dump({"name": "Fake Postings", "company": "Posting Pharma", "type": "json", "intervalMinutes": 60,
+               "request": {"url": f"{FAKE}/site/jobs.json?posting=local"}, "items": "jobs",
+               "fields": {"id": "id", "title": "title", "location": "location", "url": "url"}}, open(os.path.join(sites, "p.json"), "w"))
+    fakes = start_fakes()
+    p = start_app(scratch, sites="postingsites")
+
+    def analyze(key, **extra):
+        st, r = http("/api/ai/run", {"kind": "analyze", "keys": [key], "redo": True, **extra})
+        if st != 200:
+            return None, r
+        wait_for(lambda: http("/api/ai/task")[1].get("state") in ("done", "failed"), 90, "analysis finished")
+        return http("/api/ai/task")[1], None
+
+    try:
+        wait_for(lambda: http("/api/stats")[1].get("total", 0) >= 3, 60, "jobs scraped")
+        st, r = http("/api/jobs?pageSize=5&match=&sort=title:asc")
+        keys = [j["key"] for j in r["items"]]
+
+        # The site refuses: retried (after the Retry-After it gives), then skipped without calling Claude.
+        http("/block-postings?on=1", base=FAKE)
+        before = http("/received", base=FAKE)[1]["calls"]
+        task, err = analyze(keys[0])
+        after = http("/received", base=FAKE)[1]["calls"]
+        log = "\n".join(task.get("log", [])) if task else str(err)
+        check(task and task["failed"] == 1 and "limiting requests" in log and "paste the description" in log,
+              f"a site that keeps answering 423 fails the job with advice ({task and task['failed']} failed)")
+        check(after["refused"] - before["refused"] == 4, f"the refusal was retried 3 times ({after['refused'] - before['refused']} requests)")
+        check(after["analyses"] == before["analyses"], "Claude was not asked to analyze a posting it couldn't read")
+
+        # The site answers again: the posting is read and analyzed.
+        http("/block-postings?on=0", base=FAKE)
+        task, err = analyze(keys[0])
+        got = http("/received", base=FAKE)[1]["calls"]
+        check(task and task["state"] == "done" and task["failed"] == 0 and (got["last_posting"] or "").startswith("FETCHED POSTING"),
+              f"read from the site when it answers ({got['last_posting']!r})")
+
+        # A pasted description is used instead of the site (even while it's blocked).
+        http("/block-postings?on=1", base=FAKE)
+        before = http("/received", base=FAKE)[1]["calls"]
+        task, err = analyze(keys[1], postingText="PASTED DESCRIPTION: Senior validation lead, remote, $150,000 - $170,000.")
+        got = http("/received", base=FAKE)[1]["calls"]
+        check(task and task["state"] == "done" and (got["last_posting"] or "").startswith("PASTED DESCRIPTION")
+              and got["postings"] == before["postings"], f"a pasted description is analyzed without asking the site ({got['last_posting']!r})")
+        st, d = http("/api/job?key=" + urllib.request.quote(keys[1]))
+        check(d.get("AnalyzedUtc"), "the job with the pasted description is analyzed")
+    finally:
+        stop(p)
+        stop(fakes)
+
+
 if __name__ == "__main__":
     what, scratch = sys.argv[1], os.path.abspath(sys.argv[2])
     os.makedirs(scratch, exist_ok=True)
@@ -707,5 +766,7 @@ if __name__ == "__main__":
         cmd_settings(scratch)
     elif what == "ha":
         cmd_ha(scratch)
+    elif what == "posting":
+        cmd_posting(scratch)
     print("FAILED: " + "; ".join(failures) if failures else "all checks passed")
     sys.exit(1 if failures else 0)

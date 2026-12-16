@@ -382,6 +382,11 @@ Notes:
 * For analysis on Opus (and Sonnet) the server-side refusal fallback is on: if a safety classifier declines a request,
   Claude retries it with its recommended fallback model. Haiku has no such fallback; a declined title batch is reported,
   and running the command again retries just those titles.
+* Career sites limit how fast they serve postings (Workday and others answer `423 Locked` or `429`). JobScraper reads
+  one posting at a time per site, a little apart, and waits and retries (up to 3 times, as long as the site asks for)
+  when a site refuses. If it still refuses, that job isn't sent to Claude (an analysis from the title alone would cost
+  the same and say little): it's listed as failed, to run again later. Or use *Analyze this job* and paste the job
+  description into the dialog; it's analyzed from that, without reading the site.
 * `analyze --postings-only` shows the posting text each marked job yields, without AI calls. Templates can say where a
   site's full posting lives with a `posting` section (see the reference below).
 * `--show-request` prints the request that would be sent, without sending it.

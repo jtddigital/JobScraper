@@ -172,7 +172,11 @@ public sealed class AiRunner(IServiceProvider services, AiSettings aiSettings, I
         return await RunAsync(s, ai, plan.Batches, Screen, () => done, () => failed, progress, ct);
     }
 
-    public async Task<AiRunResult> AnalyzeAsync(AiSession s, AnalysisPlan plan, IAiProgress progress, CancellationToken ct)
+    /// <summary>
+    /// Analyzes the planned jobs. <paramref name="pastedPosting"/>: the posting text the user pasted (for a single job), used
+    /// instead of fetching it. A job whose site keeps refusing (rate limits) isn't sent to Claude: it fails, to be run again.
+    /// </summary>
+    public async Task<AiRunResult> AnalyzeAsync(AiSession s, AnalysisPlan plan, IAiProgress progress, CancellationToken ct, string? pastedPosting = null)
     {
         var ai = services.GetRequiredService<JobAi>();
         var templates = Templates();
@@ -184,7 +188,17 @@ public sealed class AiRunner(IServiceProvider services, AiSettings aiSettings, I
         {
             try
             {
-                var posting = await fetcher.FetchAsync(templates.GetValueOrDefault(job.Site), job, s.Options.MaxPostingChars, token);
+                var posting = string.IsNullOrWhiteSpace(pastedPosting)
+                    ? await fetcher.FetchAsync(templates.GetValueOrDefault(job.Site), job, s.Options.MaxPostingChars, token)
+                    : PostingFetcher.Pasted(pastedPosting, s.Options.MaxPostingChars);
+                if (posting.RateLimited)
+                {
+                    // Analyzing from the title alone would cost as much and say little: leave it for a later run.
+                    Interlocked.Increment(ref failed);
+                    progress.Log($"{job.Site}: {job.Title}: not analyzed: {posting.Problem}. Run it again later, or paste the description " +
+                                 "with Analyze this job.");
+                    return;
+                }
                 var result = await ai.AnalyzeAsync(s.Profile, job, posting, token);
                 s.Results.Put(new AnalysisRecord(job.Key, s.Profile.Hash, s.Options.Model, result, posting.Source, posting.Problem, DateTimeOffset.UtcNow));
                 var context = result.Context is { } c ? $"; context {c.Fit} ({c.Relevance})" : "";

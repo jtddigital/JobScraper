@@ -486,3 +486,5 @@ a.btn { text-decoration: none; display: inline-flex; align-items: center; }
 #wh-recent { max-height: 340px; overflow-y: auto; border: 1px solid var(--border); border-radius: 8px; padding: 0 10px; }
 .job-link { padding: 0; font-weight: 600; text-align: left; color: var(--accent); }
 .job-link:hover { text-decoration: underline; }
+.paste-field textarea { width: 100%; min-height: 120px; padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px;
+  background: var(--surface); color: var(--text); font: 13px/1.45 system-ui, sans-serif; resize: vertical; }
