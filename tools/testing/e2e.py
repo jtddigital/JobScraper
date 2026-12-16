@@ -19,6 +19,7 @@ import subprocess
 import sys
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -203,6 +204,9 @@ def cmd_import(scratch):
             since = json.load(open(settings_path, encoding="utf-8")).get("webhook", {}).get("sinceUtc")
             check(bool(autos) and since is not None and autos[0][3] is not None and autos[0][3][:19] == since[:19],
                   f"sinceUtc kept: {autos[0][3] if autos else None} (file: {since})")
+        est = db.execute("select count(*) from jobs where salary_estimate is not null").fetchone()[0]
+        with_amount = db.execute("select count(*) from jobs where salary glob '*[0-9][0-9][0-9]*'").fetchone()[0]
+        check(est > 0 and est >= with_amount * 0.8, f"salary estimates from imported salary text: {est} of {with_amount} with an amount")
         mode = db.execute("pragma journal_mode").fetchone()[0]
         check(mode == "wal", f"journal_mode {mode}")
         db.close()
@@ -351,6 +355,36 @@ def cmd_flow(scratch):
         db.close()
         check(orphans == 0, "no sent history left for deleted automations")
 
+        # Your review marks, sorting by several columns (kept in a view), the salary estimate from an analysis.
+        st, r = http("/api/jobs?pageSize=50&match=&sort=title:asc")
+        keys = [j["key"] for j in r["items"]]
+        st, r = http("/api/status", {"keys": [keys[0]], "status": "applied"})
+        check(st == 200 and r["changed"] == 1, "mark a job as applied")
+        http("/api/status", {"keys": [keys[1]], "status": "rejected"})
+        st, r = http("/api/jobs?" + urllib.parse.urlencode({"filter": json.dumps({"status": "applied", "matches": []})}))
+        check(r["total"] == 1 and r["items"][0]["status"] == "applied", "filter: applied")
+        st, all_ = http("/api/jobs?" + urllib.parse.urlencode({"filter": json.dumps({"matches": []})}))
+        st, active = http("/api/jobs?" + urllib.parse.urlencode({"filter": json.dumps({"status": "active", "matches": []})}))
+        check(active["total"] == all_["total"] - 1, "filter: hide not interested")
+        st, r = http("/api/jobs?" + urllib.parse.urlencode({"filter": json.dumps({"matches": []}), "sort": "status:desc,title:asc"}))
+        order = [j["status"] for j in r["items"]]
+        check(order[0] == "applied" and order[-1] == "rejected", f"sort by status, then title: {order}")
+        st, r = http("/api/jobs?" + urllib.parse.urlencode({"filter": json.dumps({"matches": []}), "sort": "none"}))
+        check(st == 200 and r["items"][0]["firstSeenUtc"] >= r["items"][-1]["firstSeenUtc"], "no sorting: newest found first")
+        st, v = http("/api/views", {"name": "Reviewed", "filter": {"matches": []}, "sort": "status:desc,title:asc"})
+        check(st == 200 and v["sort"] == "status:desc,title:asc", f"a view keeps its sorting ({v.get('sort')})")
+        st, r = http("/api/status", {"keys": [keys[1]], "status": ""})
+        check(r["changed"] == 1, "clear a mark")
+        st, r = http("/api/jobs?" + urllib.parse.urlencode({"filter": json.dumps({"titleNot": '"lead"', "matches": []})}))
+        check(st == 200 and all("lead" not in j["title"].lower().split() for j in r["items"]), "a quoted word in 'but none of'")
+
+        st, task = http("/api/ai/run", {"kind": "analyze", "keys": [keys[0]], "redo": True})
+        check(st == 200, f"analysis started ({st} {task if st != 200 else ''})")
+        wait_for(lambda: http("/api/ai/task")[1].get("state") in ("done", "failed"), 60, "analysis finished")
+        st, d = http("/api/job?key=" + urllib.request.quote(keys[0]))
+        check(d.get("SalaryEstimate") == "125000" and d.get("Salary", "").startswith("USD 100,000"),
+              f"analysis fills the salary estimate: {d.get('SalaryEstimate')} from '{d.get('Salary')}'")
+
         # Removed jobs: hide job 0 from the site; after two complete scrapes it's marked.
         http("/drop?ids=0", base=FAKE)
         got = wait_for(lambda: http("/api/jobs?posting=removed")[1]["total"] >= 1, 200, "job marked no longer posted", interval=3)
@@ -408,7 +442,7 @@ def cmd_export(scratch):
             disp = r.headers.get("Content-Disposition", "")
         check(raw.startswith(b"\xef\xbb\xbf"), "UTF-8 byte-order mark")
         rows = list(csv.reader(raw[3:].decode("utf-8").splitlines()))
-        check(rows[0][:3] == ["ShortList", "Title", "Company"], f"table columns: {rows[0][:4]}")
+        check(rows[0][:4] == ["ShortList", "Status", "Title", "Company"], f"table columns: {rows[0][:4]}")
         check(len(rows) - 1 == plan["count"], f"rows {len(rows) - 1} = count {plan['count']}")
         check("attachment" in disp and "high+medium" in disp.lower(), "download file name header")
 

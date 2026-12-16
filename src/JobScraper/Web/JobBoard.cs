@@ -9,7 +9,7 @@ namespace JobScraper.Web;
 public sealed record JobRow(
     string Key, string Site, string Title, string Company, string Location, string Department, string Url, string FirstSeenUtc,
     int? Days, bool DaysAtLeast, bool ShortListed, string TitleMatch, string TitleReason, int? ResumeFit, int? ContextFit,
-    string ResumeRelevance, bool Analyzed, string RemovedUtc);
+    string ResumeRelevance, bool Analyzed, string RemovedUtc, string Status);
 
 /// <summary>
 /// Query-string filters for <c>GET /api/jobs</c>. <c>Q</c> searches every text column (all words must appear).
@@ -48,7 +48,7 @@ public sealed class JobBoard(JobDb db)
     private const string RowColumns =
         $"job_key, site, title, {JobSql.ShownCompany}, ifnull(location, ''), ifnull(department, ''), ifnull(url, ''), first_seen_utc, " +
         "posted_days, posted_at_least, shortlisted, ifnull(title_match, ''), ifnull(title_reason, ''), resume_fit, context_fit, " +
-        "ifnull(resume_relevance, ''), analyzed_utc IS NOT NULL, ifnull(removed_utc, '')";
+        "ifnull(resume_relevance, ''), analyzed_utc IS NOT NULL, ifnull(removed_utc, ''), ifnull(status, '')";
 
     public (long Total, List<JobRow> Items) Query(JobQuery q) => Query(q.ToFilter(), q.Sort, q.Dir, q.Page, q.PageSize);
 
@@ -67,7 +67,7 @@ public sealed class JobBoard(JobDb db)
         while (r.Read())
             items.Add(new JobRow(r.GetString(0), r.GetString(1), r.GetString(2), r.GetString(3), r.GetString(4), r.GetString(5), r.GetString(6),
                 r.GetString(7), JobDb.Int(r, 8), r.GetInt64(9) == 1, r.GetInt64(10) == 1, r.GetString(11), r.GetString(12), JobDb.Int(r, 13),
-                JobDb.Int(r, 14), r.GetString(15), r.GetInt64(16) == 1, r.GetString(17)));
+                JobDb.Int(r, 14), r.GetString(15), r.GetInt64(16) == 1, r.GetString(17), r.GetString(18)));
         return (total, items);
     }
 
@@ -102,19 +102,36 @@ public sealed class JobBoard(JobDb db)
         return changed;
     }
 
+    /// <summary>Marks jobs as applied or not interested ("rejected"), or clears the mark ("").</summary>
+    public int SetStatus(IReadOnlyCollection<string> keys, string status)
+    {
+        if (status.Length > 0 && !JobFilter.StatusValues.Contains(status)) throw new ArgumentException("Unknown status.");
+        using var c = db.Open();
+        using var tx = c.BeginTransaction();
+        var changed = JobDb.Exec(c, """
+            UPDATE jobs SET status = $s, status_utc = $t
+            WHERE job_key IN (SELECT value FROM json_each($keys)) AND ifnull(status, '') <> ifnull($s, '')
+            """, tx, ("$s", status.Length == 0 ? null : status), ("$t", status.Length == 0 ? null : JobDb.Stamp(DateTime.UtcNow)),
+            ("$keys", JsonSerializer.Serialize(keys)));
+        if (changed > 0) JobDb.MarkChanged(c, tx);
+        tx.Commit();
+        return changed;
+    }
+
     public object Stats()
     {
         using var c = db.Open();
         var since = JobDb.Stamp(DateTime.UtcNow.AddDays(-1));
         using var cmd = JobDb.Command(c, """
             SELECT count(*), sum(first_seen_utc >= $since), sum(shortlisted), sum(analyzed_utc IS NOT NULL), sum(removed_utc IS NOT NULL),
-                   count(DISTINCT site COLLATE NOCASE), max(first_seen_utc)
+                   count(DISTINCT site COLLATE NOCASE), max(first_seen_utc), sum(status = 'applied'), sum(status = 'rejected')
             FROM jobs
             """, null, ("$since", since));
         using var r = cmd.ExecuteReader();
         r.Read();
         long L(int i) => r.IsDBNull(i) ? 0 : r.GetInt64(i);
-        var stats = new { total = L(0), newLastDay = L(1), shortlisted = L(2), analyzed = L(3), removed = L(4), companies = L(5), updatedUtc = JobDb.Str(r, 6) };
+        var stats = new { total = L(0), newLastDay = L(1), shortlisted = L(2), analyzed = L(3), removed = L(4), companies = L(5), updatedUtc = JobDb.Str(r, 6),
+            applied = L(7), rejected = L(8) };
 
         var matches = new Dictionary<string, long>();
         using (var m = JobDb.Command(c, "SELECT ifnull(nullif(title_match, ''), 'Unscreened'), count(*) FROM jobs GROUP BY 1"))
@@ -123,6 +140,7 @@ public sealed class JobBoard(JobDb db)
         return new
         {
             stats.total, stats.newLastDay, stats.shortlisted, stats.analyzed, stats.removed, stats.companies, matches, stats.updatedUtc,
+            stats.applied, stats.rejected,
         };
     }
 

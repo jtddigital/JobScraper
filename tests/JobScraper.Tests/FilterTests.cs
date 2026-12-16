@@ -89,3 +89,55 @@ public sealed class FilterTests : IDisposable
         try { Directory.Delete(_dir, recursive: true); } catch (IOException) { }
     }
 }
+
+/// <summary>Quoted words match whole words; salary text gives an annual estimate; sorts by several columns.</summary>
+public class TextAndSalaryTests
+{
+    [Theory]
+    [InlineData("\"er\"", "ER Nurse", true)]
+    [InlineData("\"er\"", "Manager", false)]
+    [InlineData("er", "Manager", true)]
+    [InlineData("\"IT\"", "Senior IT Systems Engineer", true)]
+    [InlineData("\"IT\"", "Digital Strategy", false)]
+    [InlineData("\"vice president\", director", "VP and Vice  President of IT", true)]
+    [InlineData("\"vice president\"", "Vice-Presidential Aide", false)]
+    [InlineData("“er”", "ER Nurse", true)]
+    public void QuotedTermsAreWholeWords(string filter, string value, bool expected) =>
+        Assert.Equal(expected, TextCriteria.AnyOf(filter, value, emptyMatches: false));
+
+    [Fact]
+    public void ExcludingAQuotedWordKeepsLongerWords()
+    {
+        Assert.True(TextCriteria.Passes("", "\"er\"", "Engineering Manager"));
+        Assert.False(TextCriteria.Passes("", "\"er\"", "ER Technician"));
+        Assert.Equal(["\"a, b\"", "c"], TextCriteria.Alternatives("\"a, b\", c"));
+        Assert.True(TextCriteria.AllWords("\"it\" remote", "IT lead\u0001Remote"));
+        Assert.False(TextCriteria.AllWords("\"it\"", "Digital lead"));
+    }
+
+    [Theory]
+    [InlineData("USD 100,000 - 150,000 per year", 125000)]
+    [InlineData("$120K–$140K", 130000)]
+    [InlineData("$95,000", 95000)]
+    [InlineData("€60.000 - €80.000", 70000)]
+    [InlineData("$45/hour", 93600)]
+    [InlineData("$40 - $50 per hour", 93600)]
+    [InlineData("8,000 per month", 96000)]
+    [InlineData("$188,054.85 - $254,427.15 USD", 221241)]
+    [InlineData("$130,000—$150,000 USD base", 140000)]
+    [InlineData("Not stated", null)]
+    [InlineData("", null)]
+    public void SalaryEstimateIsTheMiddleOfTheRange(string text, int? expected) => Assert.Equal(expected, JobFields.SalaryEstimate(text));
+
+    [Fact]
+    public void SortsBySeveralColumns()
+    {
+        Assert.Equal("match:desc,title:asc", JobSql.NormalizeSort("match,title"));
+        Assert.Equal("status:asc", JobSql.NormalizeSort("status", "asc"));
+        Assert.Equal("none", JobSql.NormalizeSort("none"));
+        Assert.Null(JobSql.NormalizeSort("nonsense"));
+        Assert.Equal("id DESC", JobSql.OrderBy("none", null));
+        Assert.StartsWith("(CASE status", JobSql.OrderBy("status:desc,title:asc", null));
+        Assert.Contains("title COLLATE NOCASE ASC", JobSql.OrderBy("status:desc,title:asc", null));
+    }
+}

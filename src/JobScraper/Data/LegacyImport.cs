@@ -76,7 +76,7 @@ public static class LegacyImport
             "job_key", "dedupe_key", "url_key", "weak_id", "first_seen_utc", "site", "job_id", "title", "norm_title", "company", "location",
             "department", "url", "days_since_posted", "posted_days", "posted_at_least", "removed_utc", "shortlist", "shortlisted",
             "title_match", "title_reason", "resume_fit", "resume_relevance", "resume_rationale", "context_fit", "context_relevance",
-            "context_rationale", "summary", "seniority", "work_mode", "salary", "key_requirements", "analyzed_utc", "extra",
+            "context_rationale", "summary", "seniority", "work_mode", "salary", "salary_estimate", "key_requirements", "analyzed_utc", "extra",
         };
         using var insert = JobDb.Command(c, $"INSERT INTO jobs({string.Join(", ", columns)}) VALUES({string.Join(", ", columns.Select(x => "$" + x))})", tx);
         foreach (var col in columns) insert.Parameters.Add(new SqliteParameter("$" + col, null));
@@ -134,6 +134,7 @@ public static class LegacyImport
             Set("seniority", table.Get(row, "Seniority"));
             Set("work_mode", table.Get(row, "WorkMode"));
             Set("salary", table.Get(row, "Salary"));
+            Set("salary_estimate", JobFields.SalaryEstimate(table.Get(row, "Salary")));
             Set("key_requirements", table.Get(row, "KeyRequirements"));
             var analyzedUtc = Get("AnalyzedUtc");
             Set("analyzed_utc", NormalizeStamp(analyzedUtc) ?? NullIfEmpty(analyzedUtc));

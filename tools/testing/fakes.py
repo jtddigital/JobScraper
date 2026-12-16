@@ -99,6 +99,22 @@ class Handler(BaseHTTPRequestHandler):
         if self.path.startswith("/v1/messages"):
             req = json.loads(raw)
             texts = [b.get("text", "") for m in req.get("messages", []) for b in (m.get("content") if isinstance(m.get("content"), list) else [])]
+            posting = next((t for t in texts if "<posting>" in t), None)
+            if posting is not None:
+                # A posting analysis, in the shape of the analysis schema; the salary is a range to estimate from.
+                analysis = {"summary": "A test posting.", "seniority": "Senior", "work_mode": "Remote", "salary": "USD 100,000 - 150,000 per year",
+                            "salary_estimate": 125000, "key_requirements": ["GxP", "Veeva"],
+                            "resume": {"fit": 82, "relevance": "It's an IT job", "rationale": "Test rationale."},
+                            "context": {"fit": 75, "relevance": "Remote IT role", "rationale": "Test rationale."}}
+                with lock:
+                    calls["claude"] += 1
+                    seen_keys["messages"] = self.key_hash()
+                return self.send(200, {
+                    "id": "msg_test", "type": "message", "role": "assistant", "model": req.get("model"),
+                    "content": [{"type": "text", "text": json.dumps(analysis), "citations": None}],
+                    "stop_reason": "end_turn", "stop_sequence": None,
+                    "usage": {"input_tokens": 900, "output_tokens": 300, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0},
+                })
             listing = next((t for t in texts if t.startswith("Job titles to screen:")), "")
             titles = re.findall(r"^(\d+)\. (.*)$", listing, re.M)
             results = [{"id": int(i), "match": rate(t), "reason": f"Test rating for {t}"} for i, t in titles]

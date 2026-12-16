@@ -37,7 +37,8 @@ public sealed class JobExport(JobDb db, SavedViews views)
 {
     /// <summary>The columns the table shows, in a useful order for a spreadsheet.</summary>
     public static readonly string[] TableColumns =
-        ["ShortList", "Title", "Company", "Location", "DaysSincePosted", "FirstSeenUtc", "TitleMatch", "TitleReason", "ResumeFit", "ContextFit", "RemovedUtc", "Url"];
+        ["ShortList", "Status", "Title", "Company", "Location", "DaysSincePosted", "FirstSeenUtc", "TitleMatch", "TitleReason", "ResumeFit", "ContextFit",
+         "SalaryEstimate", "RemovedUtc", "Url"];
 
     /// <summary>Every column, in the CSV's order, then columns that were added by hand (in Excel) before the database.</summary>
     public IReadOnlyList<string> ColumnNames() => [.. JobColumns.All.Select(c => c.Csv), .. ExtraColumns()];
@@ -206,8 +207,8 @@ public sealed class SavedViews(JobDb db)
         if (name.Length == 0) throw new ArgumentException("Give the view a name.");
         if (name.Length > 80) throw new ArgumentException("Keep the name under 80 characters.");
         var f = JsonSerializer.Serialize((filter ?? new JobFilter()).Normalized(), Json);
-        sort = JobSql.Sorts.Contains(sort) ? sort : null;
-        dir = dir is "asc" or "desc" ? dir : null;
+        sort = JobSql.NormalizeSort(sort, dir); // e.g. "match:desc,title:asc": the direction is part of it
+        dir = null;
         var cols = columns is { Length: > 0 } ? JsonSerializer.Serialize(columns, Json) : null;
         var now = JobDb.Stamp(DateTime.UtcNow);
 

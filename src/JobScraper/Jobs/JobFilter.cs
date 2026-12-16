@@ -50,6 +50,14 @@ public sealed record JobFilter
     /// <summary>"open": still posted; "removed": no longer posted; "": either.</summary>
     public string Posting { get; init; } = "";
 
+    /// <summary>
+    /// Your review: "none" (not marked), "applied", "rejected" (not interested), "active" (anything but not interested),
+    /// or "" for any.
+    /// </summary>
+    public string Status { get; init; } = "";
+
+    public static readonly string[] StatusValues = ["applied", "rejected"];
+
     public static readonly string[] MatchLevels = ["High", "Medium", "Low", "None", "Unscreened"];
 
     public JobFilter Normalized() => this with
@@ -63,6 +71,7 @@ public sealed record JobFilter
         MinResumeFit = MinResumeFit is { } r ? Math.Clamp(r, 0, 100) : null,
         MinContextFit = MinContextFit is { } c ? Math.Clamp(c, 0, 100) : null,
         Posting = Posting is "open" or "removed" ? Posting : "",
+        Status = Status is "none" or "applied" or "rejected" or "active" ? Status : "",
     };
 
     /// <summary>No conditions set.</summary>
@@ -71,7 +80,7 @@ public sealed record JobFilter
                            n.CompanyNot.Length == 0 && n.Location.Length == 0 && n.LocationNot.Length == 0 && n.Site.Length == 0 &&
                            n.PostedWithin is null && !n.PostedUnknown && n.FoundWithin is null &&
                            (n.Matches.Length == 0 || n.Matches.Length == MatchLevels.Length) && n.Starred.Length == 0 && n.Analyzed is null &&
-                           n.MinResumeFit is null && n.MinContextFit is null && n.Posting.Length == 0;
+                           n.MinResumeFit is null && n.MinContextFit is null && n.Posting.Length == 0 && n.Status.Length == 0;
 
     /// <summary>A short description for file names and lists, e.g. "High+Medium, title IT, still posted".</summary>
     public string Describe()
@@ -98,6 +107,10 @@ public sealed record JobFilter
         if (n.MinContextFit is { } c) parts.Add($"context {c}+");
         if (n.Posting == "open") parts.Add("still posted");
         if (n.Posting == "removed") parts.Add("no longer posted");
+        if (n.Status == "none") parts.Add("not reviewed");
+        if (n.Status == "applied") parts.Add("applied");
+        if (n.Status == "rejected") parts.Add("not interested");
+        if (n.Status == "active") parts.Add("not rejected");
         return parts.Count == 0 ? "all jobs" : string.Join(", ", parts);
     }
 
@@ -116,10 +129,47 @@ public static class JobSql
     /// <summary>Resume fit + context fit for analyzed jobs, -1 for the rest.</summary>
     public const string FitScore = "(CASE WHEN analyzed_utc IS NOT NULL THEN ifnull(resume_fit, 0) + ifnull(context_fit, 0) ELSE -1 END)";
 
-    public static readonly string[] Sorts = ["star", "title", "company", "location", "posted", "found", "match", "fit"];
+    public static readonly string[] Sorts = ["star", "title", "company", "location", "posted", "found", "match", "fit", "status"];
+
+    /// <summary>Applied first, then not reviewed, then not interested (descending).</summary>
+    public const string StatusRank = "(CASE status WHEN 'applied' THEN 2 WHEN 'rejected' THEN 0 ELSE 1 END)";
 
     /// <summary>The natural first-click direction of each sortable column.</summary>
     public static string DefaultDir(string sort) => sort is "title" or "company" or "location" or "posted" ? "asc" : "desc";
+
+    /// <summary>
+    /// A sort in canonical form: "none" (no sorting: the newest found first), or columns with directions in priority order,
+    /// "match:desc,title:asc". Accepts a single column name with <paramref name="dir"/>. Null for the default.
+    /// </summary>
+    public static string? NormalizeSort(string? sort, string? dir = null)
+    {
+        if (string.IsNullOrWhiteSpace(sort)) return null;
+        if (sort.Trim() == "none") return "none";
+        var parts = new List<string>();
+        foreach (var piece in sort.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            var bits = piece.Split(':');
+            var col = bits[0].ToLowerInvariant();
+            if (!Sorts.Contains(col) || parts.Any(p => p.StartsWith(col + ":", StringComparison.Ordinal))) continue;
+            var d = bits.Length > 1 ? bits[1].ToLowerInvariant() : dir;
+            parts.Add($"{col}:{(d is "asc" or "desc" ? d : DefaultDir(col))}");
+        }
+        return parts.Count == 0 ? null : string.Join(",", parts);
+    }
+
+    /// <summary>One column's sort key (without tiebreakers), for sorting by several columns.</summary>
+    private static string Primary(string col, string d) => col switch
+    {
+        "title" => $"title COLLATE NOCASE {d}",
+        "company" => $"{ShownCompany} COLLATE NOCASE {d}",
+        "location" => $"(ifnull(location, '') = ''), location COLLATE NOCASE {d}",
+        "posted" => $"(posted_days IS NULL), posted_days {d}",
+        "found" => $"first_seen_utc {d}",
+        "fit" => $"{FitScore} {d}",
+        "star" => $"shortlisted {d}",
+        "status" => $"{StatusRank} {d}",
+        _ => $"{MatchRank} {d}",
+    };
 
     /// <summary>
     /// The WHERE condition for <paramref name="f"/> ("1=1" when it has none); its parameters are added to <paramref name="args"/>.
@@ -155,6 +205,9 @@ public static class JobSql
         if (f.Starred == "no") parts.Add("shortlisted = 0");
         if (f.Posting == "open") parts.Add("removed_utc IS NULL");
         if (f.Posting == "removed") parts.Add("removed_utc IS NOT NULL");
+        if (f.Status == "none") parts.Add("ifnull(status, '') = ''");
+        if (f.Status is "applied" or "rejected") parts.Add($"status = {P(f.Status)}");
+        if (f.Status == "active") parts.Add("ifnull(status, '') <> 'rejected'");
         if (f.Analyzed == true) parts.Add("analyzed_utc IS NOT NULL");
         if (f.Analyzed == false) parts.Add("analyzed_utc IS NULL");
 
@@ -175,7 +228,13 @@ public static class JobSql
     /// <summary>ORDER BY for a column of the table (each has a natural default direction), ending with a stable tiebreaker.</summary>
     public static string OrderBy(string? sort, string? dir)
     {
-        sort = Sorts.Contains(sort) ? sort! : "match";
+        var normalized = NormalizeSort(sort, dir);
+        if (normalized == "none") return "id DESC"; // no sorting: the newest found first
+        var keys = (normalized ?? "match:desc").Split(',').Select(p => p.Split(':')).ToList();
+        if (keys.Count > 1)
+            return string.Join(", ", keys.Select(k => Primary(k[0], k[1] == "desc" ? "DESC" : "ASC"))) + ", id DESC";
+        sort = keys[0][0];
+        dir = keys[0][1];
         var desc = (dir is "asc" or "desc" ? dir : DefaultDir(sort)) == "desc";
         var d = desc ? "DESC" : "ASC";
         return sort switch
@@ -188,6 +247,7 @@ public static class JobSql
             "found" => $"first_seen_utc {d}",
             "fit" => $"{FitScore} {d}, {MatchRank} DESC",
             "star" => $"shortlisted {d}, {MatchRank} DESC, {FitScore} DESC",
+            "status" => $"{StatusRank} {d}, {MatchRank} DESC, {FitScore} DESC",
             _ => $"{MatchRank} {d}, {FitScore} DESC, (posted_days IS NULL), posted_days",
         } + ", id DESC";
     }
@@ -200,10 +260,12 @@ public static class JobColumns
     [
         ("FirstSeenUtc", "first_seen_utc"), ("Site", "site"), ("JobId", "job_id"), ("Title", "title"), ("Company", "company"),
         ("Location", "location"), ("Department", "department"), ("Url", "url"), ("DaysSincePosted", "days_since_posted"),
-        ("RemovedUtc", "removed_utc"), ("ShortList", "shortlist"), ("TitleMatch", "title_match"), ("TitleReason", "title_reason"),
+        ("RemovedUtc", "removed_utc"), ("ShortList", "shortlist"), ("Status", "status"), ("StatusUtc", "status_utc"),
+        ("TitleMatch", "title_match"), ("TitleReason", "title_reason"),
         ("ResumeFit", "resume_fit"), ("ResumeRelevance", "resume_relevance"), ("ResumeRationale", "resume_rationale"),
         ("ContextFit", "context_fit"), ("ContextRelevance", "context_relevance"), ("ContextRationale", "context_rationale"),
         ("Summary", "summary"), ("Seniority", "seniority"), ("WorkMode", "work_mode"), ("Salary", "salary"),
+        ("SalaryEstimate", "salary_estimate"),
         ("KeyRequirements", "key_requirements"), ("AnalyzedUtc", "analyzed_utc"),
     ];
 

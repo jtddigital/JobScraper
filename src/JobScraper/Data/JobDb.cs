@@ -144,6 +144,25 @@ public sealed class JobDb
         Exec(c, Schema, tx);
         Exec(c, "INSERT OR IGNORE INTO meta(key, value) VALUES('data_version', '0')", tx);
         Exec(c, "INSERT OR IGNORE INTO meta(key, value) VALUES('schema_version', $v)", tx, ("$v", SchemaVersion.ToString(CultureInfo.InvariantCulture)));
+
+        // Columns added after the first database version.
+        var columns = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        using (var info = Command(c, "PRAGMA table_info(jobs)", tx))
+        using (var r = info.ExecuteReader())
+            while (r.Read()) columns.Add(r.GetString(1));
+        if (!columns.Contains("status")) Exec(c, "ALTER TABLE jobs ADD COLUMN status TEXT; ALTER TABLE jobs ADD COLUMN status_utc TEXT;", tx);
+        if (!columns.Contains("salary_estimate"))
+        {
+            Exec(c, "ALTER TABLE jobs ADD COLUMN salary_estimate INTEGER", tx);
+            // Fill it in for jobs analyzed before, from their salary text (no AI calls).
+            var rows = new List<(long, string)>();
+            using (var cmd = Command(c, "SELECT id, salary FROM jobs WHERE salary IS NOT NULL AND salary <> ''", tx))
+            using (var r = cmd.ExecuteReader())
+                while (r.Read()) rows.Add((r.GetInt64(0), r.GetString(1)));
+            foreach (var (id, salary) in rows)
+                if (Jobs.JobFields.SalaryEstimate(salary) is { } estimate)
+                    Exec(c, "UPDATE jobs SET salary_estimate = $e WHERE id = $id", tx, ("$e", estimate), ("$id", id));
+        }
         tx.Commit();
     }
 
