@@ -1,7 +1,8 @@
-using System.Globalization;
 using JobScraper.Automation;
+using JobScraper.Data;
 using JobScraper.Jobs;
 using JobScraper.Templates;
+using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.Options;
 
 namespace JobScraper.Matching;
@@ -37,29 +38,26 @@ public sealed record AnalysisPlan(IReadOnlyList<AiJob> Jobs, int Candidates, AiE
 
 public sealed record AiRunResult(int Done, int Failed, bool StoppedAfterFirstFailure, bool Cancelled, string Usage, double? CostUsd, string? ApplyError);
 
-/// <summary>Everything a run works with: settings, the jobs CSV, the result cache and the resume/context profile.</summary>
-public sealed record AiSession(AiOptions Options, string Csv, AiResultCache Cache, CandidateProfile Profile);
+/// <summary>Everything a run works with: settings, the database, the saved results and the resume/context profile.</summary>
+public sealed record AiSession(AiOptions Options, JobDb Db, AiResults Results, CandidateProfile Profile);
 
-/// <summary>An AI run cannot start (no CSV yet, no resume); the message says what to do.</summary>
+/// <summary>An AI run cannot start (no resume); the message says what to do.</summary>
 public sealed class AiSetupException(string message) : Exception(message);
 
 /// <summary>
 /// The AI features, shared by the command line (<c>screen-titles</c>, <c>analyze</c>) and the web UI: plan a run with a
-/// cost estimate, run it with progress and cancellation, and write the results into the jobs CSV.
+/// cost estimate, run it with progress and cancellation, and write the results into the jobs table.
 /// </summary>
 public sealed class AiRunner(IServiceProvider services, IOptions<AiOptions> aiOptions, IOptions<ScraperOptions> scraperOptions,
-    IHostEnvironment env, TemplateLoader loader, PostingFetcher fetcher, ProfileFiles profileFiles, JobEvents events, ILogger<AiRunner> logger)
+    IHostEnvironment env, TemplateLoader loader, PostingFetcher fetcher, ProfileFiles profileFiles, JobDb db, JobEvents events, ILogger<AiRunner> logger)
 {
     public const string FirstFailureHint =
         "Stopped after the first request failed. If it is about credentials: run `ant auth login` (or set the ANTHROPIC_API_KEY environment variable) and try again.";
 
-    /// <summary>Loads the profile and result cache. Throws <see cref="AiSetupException"/> when something is missing.</summary>
+    /// <summary>Loads the profile. Throws <see cref="AiSetupException"/> when something is missing.</summary>
     public AiSession Open()
     {
         var o = aiOptions.Value;
-        var csv = Resolve(scraperOptions.Value.OutputCsv);
-        if (!File.Exists(csv)) throw new AiSetupException($"{csv} does not exist yet; run the scraper first.");
-        var cache = new AiResultCache(Path.Combine(Path.GetDirectoryName(csv)!, "ai"));
         try
         {
             profileFiles.CaptureAll(); // so the version history has every resume and context that results were made with
@@ -71,7 +69,7 @@ public sealed class AiRunner(IServiceProvider services, IOptions<AiOptions> aiOp
         try
         {
             var context = string.IsNullOrWhiteSpace(o.ContextPath) ? null : Resolve(o.ContextPath);
-            return new AiSession(o, csv, cache, CandidateProfile.Load(Resolve(o.ResumePath), context));
+            return new AiSession(o, db, new AiResults(db), CandidateProfile.Load(Resolve(o.ResumePath), context));
         }
         catch (Exception ex) when (ex is FileNotFoundException or InvalidDataException)
         {
@@ -82,28 +80,32 @@ public sealed class AiRunner(IServiceProvider services, IOptions<AiOptions> aiOp
     /// <summary>Distinct titles not yet screened for this profile (newest jobs first), in request-sized batches.</summary>
     public TitlePlan PlanTitles(AiSession s, AiFilter filter, bool redo, int? limit)
     {
-        var table = CsvTable.Read(s.Csv);
-        var rows = Select(table, table.Rows, filter).ToList();
+        var args = new List<(string, object?)> { ("$p", s.Profile.Hash) };
+        var where = Select(filter, args);
+        using var c = s.Db.Open();
 
-        // A title with a TitleMatch in some row was screened before (if it's not cached for this profile: against an earlier
-        // version of the resume or context). A title with a blank TitleMatch in some row is still needed by "only new".
-        var screened = new HashSet<string>(StringComparer.Ordinal);
-        var blank = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var r in rows)
-            (table.Get(r, "TitleMatch").Length > 0 ? screened : blank).Add(AiResultCache.NormalizeTitle(table.Get(r, "Title")));
+        // A title with a TitleMatch in some job was screened before (if there's no result for this profile: against an earlier
+        // version of the resume or context). A title with a blank TitleMatch in some job is still needed by "only new".
+        var groups = new List<(string Title, bool Screened, bool Blank)>();
+        using (var cmd = JobDb.Command(c, $"""
+                   SELECT j.title, max(ifnull(j.title_match, '') <> ''), max(ifnull(j.title_match, '') = ''), max(j.first_seen_utc) AS seen
+                   FROM jobs j
+                   WHERE {where} AND trim(j.title) <> ''
+                     AND ($redo OR NOT EXISTS (SELECT 1 FROM title_results t WHERE t.profile = $p AND t.norm_title = j.norm_title))
+                   GROUP BY j.norm_title
+                   ORDER BY seen DESC
+                   """, null, [.. args, ("$redo", redo)]))
+        using (var r = cmd.ExecuteReader())
+            while (r.Read()) groups.Add((r.GetString(0), r.GetInt64(1) == 1, r.GetInt64(2) == 1));
 
-        var titles = rows
-            .OrderByDescending(r => table.Get(r, "FirstSeenUtc"), StringComparer.Ordinal)
-            .Select(r => table.Get(r, "Title"))
-            .Where(t => t.Trim().Length > 0)
-            .DistinctBy(AiResultCache.NormalizeTitle)
-            .Where(t => redo || s.Cache.GetTitle(s.Profile.Hash, t) is null)
-            .Where(t => !filter.OnlyNew || blank.Contains(AiResultCache.NormalizeTitle(t)))
-            .ToList();
-        if (limit is { } l) titles = titles.Take(l).ToList();
-        var earlier = titles.Count(t => screened.Contains(AiResultCache.NormalizeTitle(t)));
-        var cachedBlank = rows.Count(r => table.Get(r, "TitleMatch").Length == 0 && table.Get(r, "Title").Trim().Length > 0
-                                          && s.Cache.GetTitle(s.Profile.Hash, table.Get(r, "Title")) is not null);
+        var picked = groups.Where(g => !filter.OnlyNew || g.Blank).ToList();
+        if (limit is { } l) picked = picked.Take(l).ToList();
+        var titles = picked.Select(g => g.Title).ToList();
+        var earlier = picked.Count(g => g.Screened);
+        var cachedBlank = (int)JobDb.Count(c, $"""
+            SELECT count(*) FROM jobs j WHERE {where} AND ifnull(j.title_match, '') = '' AND trim(j.title) <> ''
+              AND EXISTS (SELECT 1 FROM title_results t WHERE t.profile = $p AND t.norm_title = j.norm_title)
+            """, null, [.. args]);
         var batches = titles.Chunk(Math.Max(1, s.Options.TitleBatchSize)).ToList();
 
         // Calibrated on a real run (34,513 titles on Haiku 5.5, effort low): ~22 input and ~47 output tokens per title.
@@ -117,21 +119,28 @@ public sealed class AiRunner(IServiceProvider services, IOptions<AiOptions> aiOp
     /// <summary>Short-listed jobs (or the jobs named in <see cref="AiFilter.Keys"/>) not yet analyzed for this profile.</summary>
     public AnalysisPlan PlanAnalysis(AiSession s, AiFilter filter, bool redo, int? limit)
     {
-        var table = CsvTable.Read(s.Csv);
-        var rows = filter.Keys is null
-            ? table.Rows.Where(r => IsShortListed(table.Get(r, CsvJobStore.ShortListColumn)))
-            : table.Rows;
-        var candidates = Select(table, rows, filter)
-            .Select(r => (Job: AiJob.FromRow(table, r), Analyzed: table.Get(r, "AnalyzedUtc").Length > 0))
-            .DistinctBy(c => c.Job.Key).ToList();
+        var args = new List<(string, object?)> { ("$p", s.Profile.Hash) };
+        var where = Select(filter, args) + (filter.Keys is null ? " AND j.shortlisted = 1" : "");
+        using var c = s.Db.Open();
+        var candidates = new List<(AiJob Job, bool Analyzed, bool HasResult)>();
+        using (var cmd = JobDb.Command(c, $"""
+                   SELECT j.site, j.job_id, j.title, j.company, j.location, j.department, j.url, j.analyzed_utc IS NOT NULL,
+                          EXISTS (SELECT 1 FROM analyses a WHERE a.profile = $p AND a.job_key = j.job_key)
+                   FROM jobs j WHERE {where} ORDER BY j.id
+                   """, null, [.. args]))
+        using (var r = cmd.ExecuteReader())
+            while (r.Read())
+                candidates.Add((new AiJob(r.GetString(0), JobDb.Str(r, 1), r.GetString(2), JobDb.Str(r, 3), JobDb.Str(r, 4), JobDb.Str(r, 5), JobDb.Str(r, 6)),
+                    r.GetInt64(7) == 1, r.GetInt64(8) == 1));
+        candidates = candidates.DistinctBy(x => x.Job.Key).ToList();
         var todo = candidates
-            .Where(c => redo || s.Cache.GetAnalysis(s.Profile.Hash, c.Job.Key) is null)
-            .Where(c => !filter.OnlyNew || !c.Analyzed)
+            .Where(x => redo || !x.HasResult)
+            .Where(x => !filter.OnlyNew || !x.Analyzed)
             .ToList();
         if (limit is { } l) todo = todo.Take(l).ToList();
-        return new AnalysisPlan([.. todo.Select(c => c.Job)], candidates.Count,
+        return new AnalysisPlan([.. todo.Select(x => x.Job)], candidates.Count,
             Estimate(s, s.Options.Model, s.Options.AnalysisEffort, todo.Count, todo.Count, inputPerRequest: 2500, outputPerRequest: 600, thinkingFactor: 3.0),
-            todo.Count(c => c.Analyzed));
+            todo.Count(x => x.Analyzed));
     }
 
     public async Task<AiRunResult> ScreenTitlesAsync(AiSession s, TitlePlan plan, IAiProgress progress, CancellationToken ct)
@@ -146,9 +155,11 @@ public sealed class AiRunner(IServiceProvider services, IOptions<AiOptions> aiOp
             try
             {
                 var verdicts = await ai.ScreenTitlesAsync(s.Profile, batch, token);
+                var records = new List<TitleRecord>();
                 for (var i = 0; i < batch.Length; i++)
                     if (verdicts[i] is { } v)
-                        s.Cache.Put(new TitleRecord(batch[i], s.Profile.Hash, s.Options.TitleModel, v.Match, v.Reason, DateTimeOffset.UtcNow));
+                        records.Add(new TitleRecord(batch[i], s.Profile.Hash, s.Options.TitleModel, v.Match, v.Reason, DateTimeOffset.UtcNow));
+                s.Results.Put(records);
                 progress.Report(Interlocked.Add(ref done, batch.Length), total);
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
@@ -175,7 +186,7 @@ public sealed class AiRunner(IServiceProvider services, IOptions<AiOptions> aiOp
             {
                 var posting = await fetcher.FetchAsync(templates.GetValueOrDefault(job.Site), job, s.Options.MaxPostingChars, token);
                 var result = await ai.AnalyzeAsync(s.Profile, job, posting, token);
-                s.Cache.Put(new AnalysisRecord(job.Key, s.Profile.Hash, s.Options.Model, result, posting.Source, posting.Problem, DateTimeOffset.UtcNow));
+                s.Results.Put(new AnalysisRecord(job.Key, s.Profile.Hash, s.Options.Model, result, posting.Source, posting.Problem, DateTimeOffset.UtcNow));
                 var context = result.Context is { } c ? $"; context {c.Fit} ({c.Relevance})" : "";
                 var note = posting.Problem is { } p ? $" [posting: {p}]" : "";
                 progress.Log($"{job.Site}: {job.Title} - resume {result.Resume.Fit} ({result.Resume.Relevance}){context}{note}");
@@ -193,7 +204,7 @@ public sealed class AiRunner(IServiceProvider services, IOptions<AiOptions> aiOp
 
     /// <summary>
     /// Runs the first item alone (it writes the prompt cache; if it fails, nothing else is tried), then the rest in parallel.
-    /// Results are saved as each finishes; at the end, or on cancel, everything saved is written into the CSV.
+    /// Results are saved as each finishes; at the end, or on cancel, everything saved is written into the jobs table.
     /// </summary>
     private async Task<AiRunResult> RunAsync<T>(AiSession s, JobAi ai, IReadOnlyList<T> items, Func<T, CancellationToken, ValueTask> work,
         Func<int> done, Func<int> failed, IAiProgress progress, CancellationToken ct)
@@ -225,14 +236,13 @@ public sealed class AiRunner(IServiceProvider services, IOptions<AiOptions> aiOp
         string? applyError = null;
         try
         {
-            Apply(s.Csv, s.Cache, s.Profile.Hash);
-            progress.Log($"Results written to {s.Csv}");
+            s.Results.Apply(s.Profile.Hash);
+            progress.Log("Results written to the job list.");
             events.OnResultsWritten();
         }
-        catch (IOException ex)
+        catch (SqliteException ex)
         {
-            applyError = $"Could not write the results into {Path.GetFileName(s.Csv)} ({ex.Message}). Is it open in Excel? " +
-                         "They are saved; close the file and run again to write them in (no new AI calls).";
+            applyError = $"Could not write the results into the job list ({ex.Message}). They are saved; run again to write them in (no new AI calls).";
             progress.Log(applyError);
         }
         if (failed > 0) progress.Log($"{failed} failed; run again to retry just those.");
@@ -254,52 +264,19 @@ public sealed class AiRunner(IServiceProvider services, IOptions<AiOptions> aiOp
         });
     }
 
-    /// <summary>How many rows have each TitleMatch for this profile.</summary>
+    /// <summary>How many jobs have each TitleMatch.</summary>
     public static Dictionary<string, int> TitleMatchCounts(AiSession s)
     {
-        var table = CsvTable.Read(s.Csv);
-        return table.Rows.Select(r => s.Cache.GetTitle(s.Profile.Hash, table.Get(r, "Title"))?.Match)
-            .Where(m => m is not null).GroupBy(m => m!).ToDictionary(g => g.Key, g => g.Count());
+        using var c = s.Db.Open();
+        using var cmd = JobDb.Command(c, "SELECT title_match, count(*) FROM jobs WHERE ifnull(title_match, '') <> '' GROUP BY title_match");
+        using var r = cmd.ExecuteReader();
+        var counts = new Dictionary<string, int>();
+        while (r.Read()) counts[r.GetString(0)] = r.GetInt32(1);
+        return counts;
     }
 
-    /// <summary>A ShortList cell counts when it holds anything other than blank, n, no, 0, false or -.</summary>
-    public static bool IsShortListed(string value) =>
-        value.Trim().ToLowerInvariant() is not ("" or "n" or "no" or "0" or "false" or "-");
-
-    /// <summary>Writes every cached result for the profile into the CSV's AI columns (under the CSV lock). Throws IOException.</summary>
-    public static void Apply(string csv, AiResultCache cache, string profile)
-    {
-        using (CsvLock.Acquire(csv))
-        {
-            var table = CsvTable.Read(csv);
-            table.EnsureColumns(CsvJobStore.AllColumns);
-            foreach (var row in table.Rows)
-            {
-                if (cache.GetTitle(profile, table.Get(row, "Title")) is { } t)
-                {
-                    table.Set(row, "TitleMatch", t.Match);
-                    table.Set(row, "TitleReason", t.Reason);
-                }
-                if (cache.GetAnalysis(profile, AiJob.FromRow(table, row).Key) is { } a)
-                {
-                    var r = a.Result;
-                    table.Set(row, "ResumeFit", r.Resume.Fit.ToString(CultureInfo.InvariantCulture));
-                    table.Set(row, "ResumeRelevance", r.Resume.Relevance);
-                    table.Set(row, "ResumeRationale", r.Resume.Rationale);
-                    table.Set(row, "ContextFit", r.Context?.Fit.ToString(CultureInfo.InvariantCulture));
-                    table.Set(row, "ContextRelevance", r.Context?.Relevance);
-                    table.Set(row, "ContextRationale", r.Context?.Rationale);
-                    table.Set(row, "Summary", r.Summary);
-                    table.Set(row, "Seniority", r.Seniority);
-                    table.Set(row, "WorkMode", r.WorkMode);
-                    table.Set(row, "Salary", r.Salary);
-                    table.Set(row, "KeyRequirements", string.Join("; ", r.KeyRequirements));
-                    table.Set(row, "AnalyzedUtc", a.At.UtcDateTime.ToString("yyyy-MM-ddTHH:mm:ssZ", CultureInfo.InvariantCulture));
-                }
-            }
-            table.WriteAtomically(csv);
-        }
-    }
+    /// <summary>A ShortList value counts when it holds anything other than blank, n, no, 0, false or -.</summary>
+    public static bool IsShortListed(string value) => JobFields.IsShortListed(value);
 
     private static AiEstimate Estimate(AiSession s, string model, string effort, int items, int requests, int inputPerRequest,
         int outputPerRequest, double thinkingFactor)
@@ -312,22 +289,26 @@ public sealed class AiRunner(IServiceProvider services, IOptions<AiOptions> aiOp
         return new AiEstimate(model, effort, items, requests, low, high, prefix);
     }
 
-    private static IEnumerable<string[]> Select(CsvTable table, IEnumerable<string[]> rows, AiFilter f)
+    /// <summary>SQL condition on jobs (alias j) for the run's selection.</summary>
+    private static string Select(AiFilter f, List<(string, object?)> args)
     {
+        var parts = new List<string> { "1=1" };
         if (f.Site is { Length: > 0 } site)
-            rows = rows.Where(r => table.Get(r, "Site").Equals(site, StringComparison.OrdinalIgnoreCase));
+        {
+            parts.Add("j.site = $site COLLATE NOCASE");
+            args.Add(("$site", site));
+        }
         if (f.Days is { } days)
         {
-            var since = DateTimeOffset.UtcNow.AddDays(-days);
-            rows = rows.Where(r => DateTimeOffset.TryParse(table.Get(r, "FirstSeenUtc"), CultureInfo.InvariantCulture,
-                DateTimeStyles.AssumeUniversal, out var seen) && seen >= since);
+            parts.Add("j.first_seen_utc >= $since");
+            args.Add(("$since", JobDb.Stamp(DateTime.UtcNow.AddDays(-days))));
         }
         if (f.Keys is { } keys)
         {
-            var wanted = new HashSet<string>(keys, StringComparer.OrdinalIgnoreCase);
-            rows = rows.Where(r => wanted.Contains(AiJob.FromRow(table, r).Key));
+            parts.Add("j.job_key IN (SELECT lower(value) FROM json_each($keys))");
+            args.Add(("$keys", System.Text.Json.JsonSerializer.Serialize(keys)));
         }
-        return rows;
+        return string.Join(" AND ", parts);
     }
 
     private Dictionary<string, SiteTemplate> Templates()

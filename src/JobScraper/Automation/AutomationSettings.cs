@@ -1,13 +1,12 @@
-using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using JobScraper.Data;
 using JobScraper.Jobs;
-using JobScraper.Matching;
-using Microsoft.Extensions.Options;
+using Microsoft.Data.Sqlite;
 
 namespace JobScraper.Automation;
 
-/// <summary>What happens on its own when the scraper finds new jobs. Changed in the web UI; kept in output/settings.json.</summary>
+/// <summary>What happens on its own when the scraper finds new jobs. Changed in the web UI; kept in the database.</summary>
 public sealed record AutomationSettings
 {
     /// <summary>Screen the titles of new jobs with Claude shortly after they're found (only titles never screened).</summary>
@@ -51,6 +50,9 @@ public sealed record WebhookSettings
 
     /// <summary>Only jobs first seen from this time on are sent. Set when notifications are turned on or their filter changes.</summary>
     public DateTime? SinceUtc { get; init; }
+
+    /// <summary>The jobs these settings notify about (still posted, with the title match chosen and every other condition).</summary>
+    public JobFilter ToJobFilter() => Filter.ToJobFilter() with { Matches = EveryNewJob ? [] : Matches, Posting = "open" };
 }
 
 /// <summary>
@@ -92,35 +94,15 @@ public sealed record NotifyFilter
         MinContextFit = MinContextFit is { } c ? Math.Clamp(c, 0, 100) : null,
     };
 
-    /// <summary>Whether a CSV row meets every condition.</summary>
-    public bool Accepts(CsvTable table, string[] row)
+    public JobFilter ToJobFilter() => new()
     {
-        var title = table.Get(row, "Title");
-        var company = $"{table.Get(row, "Company")} {table.Get(row, "Site")}";
-        var location = table.Get(row, "Location");
-        if (!TextCriteria.Passes(Title, TitleExclude, title)) return false;
-        if (!TextCriteria.Passes(Company, CompanyExclude, company)) return false;
-        if (!TextCriteria.Passes(Location, LocationExclude, location)) return false;
-
-        if (PostedWithinDays is { } within)
-        {
-            var posted = table.Get(row, "DaysSincePosted").Trim();
-            if (posted.Length == 0) { if (!IncludeUndated) return false; }
-            else if (posted.EndsWith('+') || !int.TryParse(posted, NumberStyles.Integer, CultureInfo.InvariantCulture, out var days) || days > within)
-                return false; // "30+" is older than any choice offered
-        }
-
-        if (Starred.Length > 0 && AiRunner.IsShortListed(table.Get(row, CsvJobStore.ShortListColumn)) != (Starred == "yes")) return false;
-        if (MinResumeFit is { } minResume && !(Fit(table.Get(row, "ResumeFit")) >= minResume)) return false;
-        if (MinContextFit is { } minContext && !(Fit(table.Get(row, "ContextFit")) >= minContext)) return false;
-        return true;
-    }
+        Title = Title, TitleNot = TitleExclude, Company = Company, CompanyNot = CompanyExclude, Location = Location, LocationNot = LocationExclude,
+        PostedWithin = PostedWithinDays, IncludeUndated = IncludeUndated, Starred = Starred, MinResumeFit = MinResumeFit, MinContextFit = MinContextFit,
+    };
 
     /// <summary>No conditions set.</summary>
     [JsonIgnore]
     public bool IsEmpty => this == new NotifyFilter();
-
-    private static int? Fit(string value) => int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var n) ? n : null;
 
     private static string Clean(string? s) => string.Join(", ", TextCriteria.Alternatives(s));
 }
@@ -131,7 +113,7 @@ public sealed class JobEvents
     /// <summary>The scraper recorded new jobs.</summary>
     public event Action? JobsAdded;
 
-    /// <summary>AI results (title matches, analyses) were written into the CSV.</summary>
+    /// <summary>AI results (title matches, analyses) were written into the jobs table.</summary>
     public event Action? ResultsWritten;
 
     public void OnJobsAdded() => JobsAdded?.Invoke();
@@ -142,12 +124,15 @@ public sealed class JobEvents
 /// <summary>A setting the UI sent can't be saved; the message says why.</summary>
 public sealed class SettingsException(string message) : Exception(message);
 
-/// <summary>Loads and saves <see cref="AutomationSettings"/> (output/settings.json, next to the jobs CSV).</summary>
+/// <summary>Loads and saves <see cref="AutomationSettings"/> in the database (settings and automations tables).</summary>
 public sealed class AutomationStore
 {
     public static readonly string[] MatchValues = ["High", "Medium", "Low", "None"];
     public static readonly string[] Services = ["homeassistant", "ntfy", "pushcut", "pushover", "ifttt", "webhook"];
     public const string PushoverApi = "https://api.pushover.net/1/messages.json";
+    public const string AutoScreenKey = "auto_screen";
+
+    private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
     /// <summary>Trims the fields and fills in what the service implies (e.g. Pushover's fixed address).</summary>
     public static WebhookSettings Normalize(WebhookSettings w)
@@ -182,28 +167,23 @@ public sealed class AutomationStore
             return "Add the topic to the URL, like https://ntfy.sh/your-topic.";
         return null;
     }
-    private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web) { WriteIndented = true };
+
+    private readonly JobDb _db;
     private readonly Lock _lock = new();
     private AutomationSettings _current;
+    private long _automationId;
 
-    public AutomationStore(IOptions<ScraperOptions> scraper, IHostEnvironment env, ILogger<AutomationStore> logger)
+    public AutomationStore(JobDb db)
     {
-        var csv = scraper.Value.OutputCsv;
-        var full = Path.GetFullPath(Path.IsPathRooted(csv) ? csv : Path.Combine(env.ContentRootPath, csv));
-        FilePath = Path.Combine(Path.GetDirectoryName(full)!, "settings.json");
-        _current = new AutomationSettings();
-        if (!File.Exists(FilePath)) return;
-        try
-        {
-            _current = JsonSerializer.Deserialize<AutomationSettings>(File.ReadAllText(FilePath), Json) ?? new AutomationSettings();
-        }
-        catch (Exception ex) when (ex is JsonException or IOException)
-        {
-            logger.LogWarning("Could not read {File}, so automation is off until it's saved again: {Error}", FilePath, ex.Message);
-        }
+        _db = db;
+        (_current, _automationId) = Load();
     }
 
-    public string FilePath { get; }
+    /// <summary>The automation the settings' webhook is (the first one).</summary>
+    public long AutomationId
+    {
+        get { lock (_lock) return _automationId; }
+    }
 
     public AutomationSettings Current
     {
@@ -212,6 +192,29 @@ public sealed class AutomationStore
 
     /// <summary>Raised after settings are saved.</summary>
     public event Action<AutomationSettings>? Changed;
+
+    private (AutomationSettings, long) Load()
+    {
+        using var c = _db.Open();
+        var autoScreen = JobDb.Scalar(c, "SELECT value FROM settings WHERE key = $k", null, ("$k", AutoScreenKey)) as string == "true";
+        using var cmd = JobDb.Command(c, "SELECT id, settings, enabled, since_utc FROM automations ORDER BY position, id LIMIT 1");
+        using var r = cmd.ExecuteReader();
+        if (!r.Read()) return (new AutomationSettings { AutoScreen = autoScreen }, 0);
+        var w = JsonSerializer.Deserialize<WebhookSettings>(r.GetString(1), Json) ?? new WebhookSettings();
+        w = w with { Enabled = r.GetInt64(2) == 1, SinceUtc = JobDb.ParseStamp(JobDb.Str(r, 3)) };
+        return (new AutomationSettings { AutoScreen = autoScreen, Webhook = w }, r.GetInt64(0));
+    }
+
+    /// <summary>Adds an automation and returns its id.</summary>
+    public static long Insert(SqliteConnection c, SqliteTransaction? tx, string name, WebhookSettings w, int position)
+    {
+        var now = JobDb.Stamp(DateTime.UtcNow);
+        JobDb.Exec(c, """
+            INSERT INTO automations(name, enabled, settings, since_utc, position, created_utc, updated_utc) VALUES($n, $e, $s, $since, $p, $now, $now)
+            """, tx, ("$n", name), ("$e", w.Enabled ? 1 : 0), ("$s", JsonSerializer.Serialize(w with { SinceUtc = null }, Json)),
+            ("$since", w.SinceUtc is { } since ? JobDb.Stamp(since) : null), ("$p", position), ("$now", now));
+        return JobDb.Count(c, "SELECT last_insert_rowid()", tx);
+    }
 
     /// <summary>Validates and saves. Throws <see cref="SettingsException"/> with a message for the UI.</summary>
     public AutomationSettings Save(AutomationSettings next)
@@ -235,10 +238,16 @@ public sealed class AutomationStore
             // doesn't announce every job already in the list.
             var since = w.Enabled && (!old.Enabled || filterChanged || old.SinceUtc is null) ? DateTime.UtcNow : old.SinceUtc;
             saved = next with { Webhook = w with { Url = url, Matches = matches, Filter = filter, SinceUtc = since } };
-            var temp = FilePath + ".tmp";
-            Directory.CreateDirectory(Path.GetDirectoryName(FilePath)!);
-            File.WriteAllBytes(temp, JsonSerializer.SerializeToUtf8Bytes(saved, Json));
-            File.Move(temp, FilePath, overwrite: true);
+
+            using var c = _db.Open();
+            using var tx = c.BeginTransaction();
+            JobDb.SetSetting(c, tx, AutoScreenKey, saved.AutoScreen ? "true" : "false");
+            if (_automationId == 0) _automationId = Insert(c, tx, "Home Assistant", saved.Webhook, position: 1);
+            else
+                JobDb.Exec(c, "UPDATE automations SET enabled = $e, settings = $s, since_utc = $since, updated_utc = $now WHERE id = $id", tx,
+                    ("$e", saved.Webhook.Enabled ? 1 : 0), ("$s", JsonSerializer.Serialize(saved.Webhook with { SinceUtc = null }, Json)),
+                    ("$since", since is { } t ? JobDb.Stamp(t) : null), ("$now", JobDb.Stamp(DateTime.UtcNow)), ("$id", _automationId));
+            tx.Commit();
             _current = saved;
         }
         Changed?.Invoke(saved);

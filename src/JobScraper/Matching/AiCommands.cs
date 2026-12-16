@@ -1,5 +1,4 @@
 using Anthropic.Models.Beta.Messages;
-using JobScraper.Jobs;
 
 namespace JobScraper.Matching;
 
@@ -7,7 +6,7 @@ namespace JobScraper.Matching;
 /// Command-line front end for <see cref="AiRunner"/>.
 /// <c>screen-titles</c>: rates job titles against your resume and context (cheap; many titles per request) to help you
 /// build the short list. <c>analyze</c>: for each job marked in the ShortList column, fetches the full posting and asks
-/// Claude for its details and the fit against your resume and context. Both write their columns into the jobs CSV.
+/// Claude for its details and the fit against your resume and context. Both write their results into the database.
 /// </summary>
 public static class AiCommands
 {
@@ -43,7 +42,7 @@ public static class AiCommands
         var result = await runner.ScreenTitlesAsync(s, plan, new ConsoleProgress("titles screened"), CancellationToken.None);
         if (result.StoppedAfterFirstFailure || result.ApplyError is not null) return 1;
         var counts = AiRunner.TitleMatchCounts(s);
-        Console.WriteLine($"TitleMatch in {Path.GetFileName(s.Csv)}: " +
+        Console.WriteLine("Title matches: " +
                           string.Join(", ", new[] { "High", "Medium", "Low", "None" }.Select(m => $"{m} {counts.GetValueOrDefault(m):N0}")));
         return 0;
     }
@@ -61,7 +60,7 @@ public static class AiCommands
         if (plan.Earlier > 0 && !Flag(args, "--redo") && !postingsOnly)
             Console.WriteLine($"{plan.Earlier} of them were analyzed against an earlier version of your resume or context; --only-new skips those.");
         if (plan.Candidates == 0)
-            Console.WriteLine($"Mark jobs by typing anything (e.g. x) in the {CsvJobStore.ShortListColumn} column of {s.Csv}, or star them in the web UI, then run this again.");
+            Console.WriteLine("Star jobs in the web UI to put them on your shortlist, then run this again.");
         if (Flag(args, "--dry-run"))
         {
             foreach (var j in plan.Jobs.Take(25)) Console.WriteLine($"  {j.Site}: {j.Title}");
