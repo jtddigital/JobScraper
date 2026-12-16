@@ -21,9 +21,17 @@ public sealed record JobRow(
 public sealed record JobQuery(
     string? Q, string? Site, string? Title, string? Company, string? Location, string? Match, bool? Shortlisted, bool? Analyzed,
     int? PostedWithin, bool? PostedUnknown, int? SeenWithin, int? MinResumeFit, int? MinContextFit, string? Sort, string? Dir,
-    int? Page, int? PageSize, string? Posting = null, string? TitleNot = null, string? CompanyNot = null, string? LocationNot = null)
+    int? Page, int? PageSize, string? Posting = null, string? TitleNot = null, string? CompanyNot = null, string? LocationNot = null,
+    string? Filter = null)
 {
-    public JobFilter ToFilter() => new()
+    private static readonly System.Text.Json.JsonSerializerOptions Json = new(System.Text.Json.JsonSerializerDefaults.Web);
+
+    /// <summary>The filter: <c>Filter</c> (a <see cref="JobFilter"/> as JSON) when given, otherwise the separate parameters.</summary>
+    public JobFilter ToFilter() => Filter is { Length: > 0 } json
+        ? System.Text.Json.JsonSerializer.Deserialize<JobFilter>(json, Json) ?? new JobFilter()
+        : FromParameters();
+
+    private JobFilter FromParameters() => new()
     {
         Q = Q ?? "", Site = Site ?? "", Title = Title ?? "", TitleNot = TitleNot ?? "", Company = Company ?? "", CompanyNot = CompanyNot ?? "",
         Location = Location ?? "", LocationNot = LocationNot ?? "",

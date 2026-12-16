@@ -325,6 +325,85 @@ def cmd_flow(scratch):
         stop(fakes)
 
 
+def cmd_export(scratch):
+    """Export, saved views and the scheduled jobs.csv, on the imported copy of the data."""
+    app = app_dir(scratch)
+    out = os.path.join(app, "output")
+    fakes = start_fakes()
+    p = start_app(scratch)
+    try:
+        # The table: a filter as JSON gives the same result as the separate parameters.
+        st, a = http("/api/jobs?match=High,Medium&title=" + urllib.request.quote("IT, systems") + "&posting=open&pageSize=5")
+        f = {"matches": ["High", "Medium"], "title": "IT, systems", "posting": "open"}
+        st, b = http("/api/jobs?pageSize=5&filter=" + urllib.request.quote(json.dumps(f)))
+        check(a["total"] == b["total"] and a["total"] > 0, f"filter JSON = parameters ({a['total']} / {b['total']})")
+
+        # Saved views.
+        st, v = http("/api/views", {"name": "IT High+Medium", "filter": f, "sort": "found", "dir": "desc"})
+        check(st == 200 and v["id"] > 0, f"view saved ({st})")
+        st, v2 = http("/api/views", {"name": "it high+medium", "filter": {**f, "location": "remote"}})
+        check(st == 200 and v2["id"] == v["id"] and v2["filter"]["location"] == "remote", "same name (any case) updates the view")
+        st, r = http("/api/views", {"name": "  "})
+        check(st == 400, "a view needs a name")
+        st, views = http("/api/views")
+        check(len(views) == 1, f"one view listed ({len(views)})")
+
+        # Export plan and download.
+        st, plan = http("/api/export/plan", {"source": "view", "viewId": v["id"], "columns": "table"})
+        check(st == 200 and plan["fileName"].lower().startswith("jobscraper - it high+medium - ") and plan["fileName"].endswith(".csv"), f"file name: {plan.get('fileName')}")
+        spec = json.dumps({"source": "view", "viewId": v["id"], "columns": "table"})
+        req = urllib.request.Request(BASE + "/api/export?spec=" + urllib.request.quote(spec))
+        with urllib.request.urlopen(req, timeout=120) as r:
+            raw = r.read()
+            disp = r.headers.get("Content-Disposition", "")
+        check(raw.startswith(b"\xef\xbb\xbf"), "UTF-8 byte-order mark")
+        rows = list(csv.reader(raw[3:].decode("utf-8").splitlines()))
+        check(rows[0][:3] == ["ShortList", "Title", "Company"], f"table columns: {rows[0][:4]}")
+        check(len(rows) - 1 == plan["count"], f"rows {len(rows) - 1} = count {plan['count']}")
+        check("attachment" in disp and "high+medium" in disp.lower(), "download file name header")
+
+        st, plan_all = http("/api/export/plan", {"source": "all", "columns": "all"})
+        t0 = time.time()
+        with urllib.request.urlopen(BASE + "/api/export?spec=" + urllib.request.quote(json.dumps({"source": "all", "columns": "all"})), timeout=300) as r:
+            raw = r.read()
+        rows = list(csv.reader(raw[3:].decode("utf-8").splitlines()))
+        check(len(rows) - 1 == plan_all["count"], f"all jobs: {len(rows) - 1:,} rows in {time.time() - t0:.1f} s, {len(raw) / 1e6:.1f} MB, {len(rows[0])} columns")
+        formulas = [c for row in rows[1:] for c in row if c[:1] in ("=", "@") or (c[:1] in "+-" and len(c) > 1 and not re.match(r"^[-+]?[0-9.]+$", c))]
+        check(not formulas, f"no cell starts like a formula ({formulas[:2]})")
+
+        st, picked = http("/api/export/plan", {"source": "custom", "filter": {"starred": "yes"}, "columns": ["Title", "Url", "nonsense"]})
+        check(st == 200 and picked["columns"] == ["Title", "Url"] and picked["count"] >= 1, f"picked columns {picked.get('columns')}, starred {picked.get('count')}")
+
+        # Scheduled export: jobs.csv rewritten from the database.
+        st, sched = http("/api/export/settings")
+        check(st == 200 and sched["enabled"], "scheduled export on by default")
+        csv_path = os.path.join(out, "jobs.csv")
+        before = os.path.getmtime(csv_path)
+        st, sched = http("/api/export/settings", {"enabled": True})
+        check(os.path.getmtime(csv_path) > before and sched["lastRows"] == plan_all["count"], f"jobs.csv rewritten ({sched.get('lastRows')} rows)")
+        with open(csv_path, "rb") as fh:
+            check(fh.read(3) == b"\xef\xbb\xbf", "jobs.csv has the byte-order mark")
+        st, sched = http("/api/export/settings", {"enabled": False})
+        check(not sched["enabled"], "scheduled export can be turned off")
+        http("/api/export/settings", {"enabled": True})
+
+        # Views: delete.
+        st, r = http(f"/api/views/{v['id']}/delete", {})
+        check(st == 200, "view deleted")
+        http("/api/views", {"name": "Starred", "filter": {"starred": "yes", "matches": []}})
+    finally:
+        stop(p)
+        stop(fakes)
+
+    # CLI
+    env = dict(os.environ, ANTHROPIC_API_KEY="x")
+    r = subprocess.run([os.path.join(app, EXE), "export", "--view", "Starred", "--columns", "table"], cwd=app, env=env, capture_output=True, text=True)
+    last = r.stdout.strip().splitlines()[-1] if r.stdout.strip() else r.stderr
+    check(r.returncode == 0 and "written to" in last, f"CLI export: {last}")
+    r = subprocess.run([os.path.join(app, EXE), "export", "--view", "Nope"], cwd=app, env=env, capture_output=True, text=True)
+    check(r.returncode == 1 and "Starred" in r.stderr, "CLI export of an unknown view lists the saved ones")
+
+
 if __name__ == "__main__":
     what, scratch = sys.argv[1], os.path.abspath(sys.argv[2])
     os.makedirs(scratch, exist_ok=True)
@@ -334,5 +413,7 @@ if __name__ == "__main__":
         cmd_import(scratch)
     elif what == "flow":
         cmd_flow(scratch)
+    elif what == "export":
+        cmd_export(scratch)
     print("FAILED: " + "; ".join(failures) if failures else "all checks passed")
     sys.exit(1 if failures else 0)

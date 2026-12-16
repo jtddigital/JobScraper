@@ -156,8 +156,10 @@ stopped at the template's page limit. If more than half of a site's jobs vanish 
 problem), that has to be seen three times first. Jobs are compared with everything the site lists, before the template's
 `filters`, so changing a filter doesn't mark jobs removed.
 
-Columns are found by name, so you can reorder them or add your own in Excel. Writers coordinate through a
-`jobs.csv.lock` file; while the CSV is open in Excel, new rows wait (the next poll retries them).
+**The CSV is now an export.** Jobs live in the database (`output/jobscraper.db`); `output/jobs.csv` is rewritten from it
+every 10 minutes when something changed (turn that off in the *Export* dialog). **Changes you make to the CSV in Excel no
+longer flow back**: star jobs in the web UI instead. Columns you had added by hand before the database are kept and
+exported. Use *Export* in the web UI (or `JobScraper export --view "name"`) for any other set of jobs or columns.
 
 ## Adding a site
 

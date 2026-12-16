@@ -35,20 +35,77 @@ const clock = (iso) => (iso ? new Date(iso).toLocaleTimeString(undefined, { hour
 
 // ---------- state ----------
 
-const DEFAULTS = {
-  q: "", title: "", company: "", location: "", titleNot: "", companyNot: "", locationNot: "", star: "", posted: "", found: "", match: ["High", "Medium"], fit: "", posting: "",
-  sort: "match", dir: "", pageSize: 50,
+// The table's filter: the same model as saved views, the export and automations (Jobs/JobFilter.cs).
+const DEFAULT_FILTER = {
+  q: "", title: "", titleNot: "", company: "", companyNot: "", location: "", locationNot: "", site: "",
+  postedWithin: null, includeUndated: false, postedUnknown: false, foundWithin: null, matches: ["High", "Medium"],
+  starred: "", analyzed: null, minResumeFit: null, minContextFit: null, posting: "",
 };
-const FILTER_KEYS = Object.keys(DEFAULTS);
-const STORE_KEY = "jobscraper.filters.v2";
-const saved = (() => { try { return JSON.parse(localStorage.getItem(STORE_KEY) || "{}"); } catch { return {}; } })();
+const DEFAULTS = { sort: "match", dir: "", pageSize: 50 };
+const STORE_KEY = "jobscraper.filters.v3";
+const LEGACY_KEY = "jobscraper.filters.v2";
+
+// Filters saved by the previous version of the page.
+function legacyFilter(o) {
+  const f = { ...DEFAULT_FILTER };
+  for (const k of ["q", "title", "titleNot", "company", "companyNot", "location", "locationNot", "posting"]) if (typeof o[k] === "string") f[k] = o[k];
+  if (o.star) f.starred = o.star;
+  if (o.posted === "unknown") f.postedUnknown = true;
+  else if (o.posted !== "" && o.posted != null) f.postedWithin = Number(o.posted);
+  if (o.found) f.foundWithin = Number(o.found);
+  if (Array.isArray(o.match)) f.matches = o.match;
+  setFit(f, o.fit || "");
+  return f;
+}
+
+const saved = (() => {
+  try {
+    const v3 = JSON.parse(localStorage.getItem(STORE_KEY) || "null");
+    if (v3) return { ...v3, f: { ...DEFAULT_FILTER, ...v3.f } };
+    const v2 = JSON.parse(localStorage.getItem(LEGACY_KEY) || "null");
+    if (v2) return { sort: v2.sort, dir: v2.dir, pageSize: v2.pageSize, f: legacyFilter(v2) };
+  } catch { /* start fresh */ }
+  return {};
+})();
 const state = {
-  ...DEFAULTS, ...saved, page: 1, total: 0, items: [], selected: null, detail: null, task: null, modalView: null,
-  pendingRun: null, finishedTaskId: null, baselineTotal: null, scraper: null,
+  ...DEFAULTS, f: { ...DEFAULT_FILTER }, ...saved, page: 1, total: 0, items: [], selected: null, detail: null, task: null, modalView: null,
+  pendingRun: null, finishedTaskId: null, baselineTotal: null, scraper: null, views: [], viewId: saved.viewId ?? null,
 };
 
 function saveFilters() {
-  localStorage.setItem(STORE_KEY, JSON.stringify(Object.fromEntries(FILTER_KEYS.map((k) => [k, state[k]]))));
+  localStorage.setItem(STORE_KEY, JSON.stringify({ f: state.f, sort: state.sort, dir: state.dir, pageSize: state.pageSize, viewId: state.viewId }));
+}
+
+// The AI fit column's single choice, in terms of the filter.
+function setFit(f, v) {
+  Object.assign(f, { analyzed: null, minResumeFit: null, minContextFit: null });
+  if (v === "analyzed") f.analyzed = true;
+  else if (v === "none") f.analyzed = false;
+  else if (/^r\d+$/.test(v)) f.minResumeFit = Number(v.slice(1));
+  else if (/^c\d+$/.test(v)) f.minContextFit = Number(v.slice(1));
+}
+function fitValue(f) {
+  if (f.analyzed === false) return "none";
+  if (f.minResumeFit != null && f.minContextFit != null) return "custom";
+  if (f.minResumeFit != null) return "r" + f.minResumeFit;
+  if (f.minContextFit != null) return "c" + f.minContextFit;
+  return f.analyzed ? "analyzed" : "";
+}
+function postedValue(f) {
+  if (f.postedUnknown) return "unknown";
+  if (f.postedWithin == null) return "";
+  return (f.includeUndated ? "u" : "") + f.postedWithin;
+}
+function setPosted(f, v) {
+  Object.assign(f, { postedWithin: null, includeUndated: false, postedUnknown: v === "unknown" });
+  if (/^u?\d+$/.test(v)) Object.assign(f, { postedWithin: Number(v.replace("u", "")), includeUndated: v.startsWith("u") });
+}
+
+// Shows a value in a select, adding an option for values the list doesn't offer (e.g. from a saved view).
+function setSelect(sel, value, label) {
+  sel.querySelectorAll("option.dyn").forEach((o) => { if (o.value !== value) o.remove(); });
+  if (![...sel.options].some((o) => o.value === value)) sel.add(Object.assign(new Option(label, value), { className: "dyn" }));
+  sel.value = value;
 }
 
 // Natural first-click direction for each column (matches the server).
@@ -97,13 +154,12 @@ async function loadStats(resetBaseline = false) {
 $("#stats").addEventListener("click", (e) => {
   const act = e.target.closest("[data-act]")?.dataset.act;
   if (!act) return;
-  Object.assign(state, DEFAULTS, { pageSize: state.pageSize, match: [] });
-  if (act === "new") state.found = "1";
-  if (act === "high") state.match = ["High"];
-  if (act === "short") Object.assign(state, { star: "yes", sort: "fit" });
-  if (act === "analyzed") Object.assign(state, { fit: "analyzed", sort: "fit" });
-  if (act === "removed") Object.assign(state, { posting: "removed", sort: "found" });
-  syncFilters();
+  Object.assign(state, DEFAULTS, { pageSize: state.pageSize, f: { ...DEFAULT_FILTER, matches: [] } });
+  if (act === "new") state.f.foundWithin = 1;
+  if (act === "high") state.f.matches = ["High"];
+  if (act === "short") Object.assign(state, { sort: "fit" }), (state.f.starred = "yes");
+  if (act === "analyzed") Object.assign(state, { sort: "fit" }), (state.f.analyzed = true);
+  if (act === "removed") Object.assign(state, { sort: "found" }), (state.f.posting = "removed");
   reload();
 });
 
@@ -155,51 +211,57 @@ async function loadSites() {
 }
 
 function matchLabel() {
-  if (state.match.length === 0 || state.match.length === MATCHES.length) return "All";
-  return state.match.join(", ");
+  const m = state.f.matches;
+  if (m.length === 0 || m.length === MATCHES.length) return "All";
+  return m.join(", ");
 }
 
 function syncFilters() {
-  $("#f-q").value = state.q;
-  $("#f-posting").value = state.posting;
-  $("#cf-title").value = state.title;
-  $("#cf-company").value = state.company;
-  $("#cf-location").value = state.location;
-  $("#cf-title-x").value = state.titleNot;
-  $("#cf-company-x").value = state.companyNot;
-  $("#cf-location-x").value = state.locationNot;
-  $("#cf-star").value = state.star;
-  $("#cf-posted").value = state.posted;
-  $("#cf-found").value = state.found;
-  $("#cf-fit").value = state.fit;
+  const f = state.f;
+  $("#f-q").value = f.q;
+  $("#f-posting").value = f.posting;
+  $("#cf-title").value = f.title;
+  $("#cf-company").value = f.company;
+  $("#cf-location").value = f.location;
+  $("#cf-title-x").value = f.titleNot;
+  $("#cf-company-x").value = f.companyNot;
+  $("#cf-location-x").value = f.locationNot;
+  $("#cf-star").value = f.starred;
+  setSelect($("#cf-posted"), postedValue(f), f.postedUnknown ? "No date" : `≤ ${f.postedWithin} days${f.includeUndated ? " or no date" : ""}`);
+  setSelect($("#cf-found"), f.foundWithin == null ? "" : String(f.foundWithin), `${f.foundWithin} days`);
+  const fit = fitValue(f);
+  setSelect($("#cf-fit"), fit, fit === "custom" ? `R ≥ ${f.minResumeFit}, C ≥ ${f.minContextFit}`
+    : fit.startsWith("r") ? `Resume ≥ ${f.minResumeFit}` : fit.startsWith("c") ? `Context ≥ ${f.minContextFit}` : fit);
   $("#page-size").value = String(state.pageSize);
-  $$("#cf-match input[type=checkbox]").forEach((c) => (c.checked = state.match.includes(c.value)));
+  $$("#cf-match input[type=checkbox]").forEach((c) => (c.checked = f.matches.includes(c.value)));
   $("#cf-match .multi-btn").textContent = matchLabel() + " ▾";
   for (const th of $$("thead th[data-col]")) {
     const active = th.dataset.col === state.sort;
     th.classList.toggle("sorted", active);
     th.setAttribute("aria-sort", active ? (currentDir() === "asc" ? "ascending" : "descending") : "none");
     th.querySelector(".sort i").textContent = active ? (currentDir() === "asc" ? " ▲" : " ▼") : "";
-    const filtered = { star: state.star, title: (state.title + state.titleNot).trim(), company: (state.company + state.companyNot).trim(),
-      location: (state.location + state.locationNot).trim(), posted: state.posted,
-      found: state.found, fit: state.fit, match: state.match.length && state.match.length < MATCHES.length ? "x" : "" }[th.dataset.col];
+    const filtered = { star: f.starred, title: (f.title + f.titleNot).trim(), company: (f.company + f.companyNot).trim(),
+      location: (f.location + f.locationNot).trim(), posted: postedValue(f), found: f.foundWithin ?? "", fit,
+      match: f.matches.length && f.matches.length < MATCHES.length ? "x" : "" }[th.dataset.col];
     th.classList.toggle("filtered", Boolean(filtered));
   }
+  renderViewPicker();
 }
 
-function reload() {
+// A change made in the table: it's no longer exactly the saved view that was picked.
+function reload(keepView = false) {
+  if (!keepView) state.viewId = null;
   state.page = 1;
   saveFilters();
   syncFilters();
   loadJobs();
 }
 
-// Text filters wait for a pause in typing.
 // Text filters keep what's typed right away (so a reload never wipes a box you're still typing in) and reload after a pause.
 let typingTimer;
 function onType(id, key) {
   $(id).addEventListener("input", (e) => {
-    state[key] = e.target.value;
+    state.f[key] = e.target.value;
     clearTimeout(typingTimer);
     typingTimer = setTimeout(reload, 300);
   });
@@ -211,8 +273,14 @@ onType("#cf-location", "location");
 onType("#cf-title-x", "titleNot");
 onType("#cf-company-x", "companyNot");
 onType("#cf-location-x", "locationNot");
-for (const [id, key] of [["#f-posting", "posting"], ["#cf-star", "star"], ["#cf-posted", "posted"], ["#cf-found", "found"], ["#cf-fit", "fit"]])
-  $(id).addEventListener("change", (e) => { state[key] = e.target.value; reload(); });
+$("#f-posting").addEventListener("change", (e) => { state.f.posting = e.target.value; reload(); });
+$("#cf-star").addEventListener("change", (e) => { state.f.starred = e.target.value; reload(); });
+$("#cf-posted").addEventListener("change", (e) => { setPosted(state.f, e.target.value); reload(); });
+$("#cf-found").addEventListener("change", (e) => { state.f.foundWithin = e.target.value === "" ? null : Number(e.target.value); reload(); });
+$("#cf-fit").addEventListener("change", (e) => {
+  if (e.target.value !== "custom") setFit(state.f, e.target.value);
+  reload();
+});
 
 $("thead").addEventListener("click", (e) => {
   const sortButton = e.target.closest(".sort");
@@ -231,51 +299,122 @@ multi.querySelector(".multi-btn").addEventListener("click", () => {
   multi.querySelector(".multi-btn").setAttribute("aria-expanded", String(!menu.hidden));
 });
 multi.querySelector(".multi-menu").addEventListener("change", () => {
-  state.match = $$("#cf-match input:checked").map((c) => c.value);
+  state.f.matches = $$("#cf-match input:checked").map((c) => c.value);
   reload();
 });
 multi.querySelector(".multi-links").addEventListener("click", (e) => {
   const set = e.target.closest("[data-set]")?.dataset.set;
   if (!set) return;
-  state.match = set === "all" ? [] : ["High", "Medium"];
+  state.f.matches = set === "all" ? [] : ["High", "Medium"];
   reload();
 });
 document.addEventListener("click", (e) => {
   if (!multi.contains(e.target)) multi.querySelector(".multi-menu").hidden = true;
 });
 
-$("#page-size").addEventListener("change", (e) => { state.pageSize = Number(e.target.value); reload(); });
-const resetFilters = () => { Object.assign(state, DEFAULTS, { pageSize: state.pageSize }); reload(); };
+$("#page-size").addEventListener("change", (e) => { state.pageSize = Number(e.target.value); reload(true); });
+const resetFilters = () => { Object.assign(state, DEFAULTS, { pageSize: state.pageSize, f: { ...DEFAULT_FILTER } }); reload(); };
 $("#f-reset").addEventListener("click", resetFilters);
 $("#empty-reset").addEventListener("click", resetFilters);
 $("#prev").addEventListener("click", () => { if (state.page > 1) { state.page--; loadJobs(); } });
 $("#next").addEventListener("click", () => { if (state.page * state.pageSize < state.total) { state.page++; loadJobs(); } });
 $("#refresh").addEventListener("click", () => { loadJobs(); loadSites(); });
 
+// ---------- saved views ----------
+
+async function loadViews() {
+  try { state.views = await api("api/views"); } catch { return; }
+  if (state.viewId && !state.views.some((v) => v.id === state.viewId)) state.viewId = null;
+  renderViewPicker();
+}
+
+function renderViewPicker() {
+  const sel = $("#f-view");
+  if (!sel) return;
+  sel.innerHTML = `<option value="">${state.views.length ? "Saved views…" : "No saved views"}</option>` +
+    state.views.map((v) => `<option value="${v.id}">${esc(v.name)}</option>`).join("");
+  sel.value = state.viewId ? String(state.viewId) : "";
+  $("#view-delete").hidden = !state.viewId;
+}
+
+function applyView(v) {
+  Object.assign(state, { f: { ...DEFAULT_FILTER, ...v.filter }, sort: v.sort || DEFAULTS.sort, dir: v.dir || "", viewId: v.id });
+  reload(true);
+}
+
+$("#f-view").addEventListener("change", (e) => {
+  const v = state.views.find((x) => String(x.id) === e.target.value);
+  if (v) applyView(v);
+  else { state.viewId = null; saveFilters(); renderViewPicker(); }
+});
+
+function showSaveView() {
+  state.modalView = "save-view";
+  const current = state.views.find((v) => v.id === state.viewId);
+  openModal(`
+    <h2 id="modal-title">Save this view</h2>
+    <p class="muted">Saves the table's filters and sort under a name, to use again here, in the export and in automations.</p>
+    <label class="field"><span>Name</span><input type="text" id="view-name" maxlength="80" autocomplete="off" value="${esc(current?.name ?? "")}"></label>
+    <p class="muted small" id="view-name-note"></p>
+    <div class="buttons"><button type="button" class="btn" data-act="close">Cancel</button>
+      <button type="button" class="btn primary" data-act="view-save-confirm">Save</button></div>`);
+  const input = $("#view-name");
+  const note = () => {
+    const same = state.views.find((v) => v.name.toLowerCase() === input.value.trim().toLowerCase());
+    $("#view-name-note").textContent = same ? `This replaces the saved view “${same.name}”.` : "";
+  };
+  input.addEventListener("input", note);
+  input.addEventListener("keydown", (e) => { if (e.key === "Enter") saveView(); });
+  note();
+  input.focus();
+  input.select();
+}
+
+async function saveView() {
+  const name = $("#view-name").value.trim();
+  try {
+    const v = await api("api/views", { name, filter: state.f, sort: state.sort, dir: state.dir || null });
+    closeModal();
+    await loadViews();
+    state.viewId = v.id;
+    saveFilters();
+    renderViewPicker();
+    toast(`Saved the view “${v.name}”.`);
+  } catch (e) {
+    toast(e.message, true);
+  }
+}
+
+function confirmDeleteView() {
+  const v = state.views.find((x) => x.id === state.viewId);
+  if (!v) return;
+  state.modalView = "delete-view";
+  openModal(`<h2 id="modal-title">Delete the view “${esc(v.name)}”?</h2>
+    <p>The table keeps its filters; only the saved name goes. Automations that were set up from it keep their own copy of the filters.</p>
+    <div class="buttons"><button type="button" class="btn" data-act="close">Keep it</button>
+      <button type="button" class="btn danger" data-act="view-delete-confirm" data-id="${v.id}">Delete</button></div>`);
+}
+
+async function deleteView(id) {
+  try {
+    await api(`api/views/${id}/delete`, {});
+    closeModal();
+    state.viewId = null;
+    saveFilters();
+    await loadViews();
+    toast("View deleted.");
+  } catch (e) {
+    toast(e.message, true);
+  }
+}
+
+$("#view-save").addEventListener("click", showSaveView);
+$("#view-delete").addEventListener("click", confirmDeleteView);
+
 // ---------- jobs table ----------
 
 function query() {
-  const p = new URLSearchParams({ sort: state.sort, dir: currentDir(), page: state.page, pageSize: state.pageSize });
-  const set = (k, v) => {
-    if (typeof v === "string") v = v.trim();
-    if (v !== "" && v != null) p.set(k, v);
-  };
-  set("q", state.q);
-  set("posting", state.posting);
-  set("title", state.title);
-  set("company", state.company);
-  set("location", state.location);
-  set("titleNot", state.titleNot);
-  set("companyNot", state.companyNot);
-  set("locationNot", state.locationNot);
-  if (state.star) p.set("shortlisted", state.star === "yes" ? "true" : "false");
-  if (state.posted === "unknown") p.set("postedUnknown", "true");
-  else set("postedWithin", state.posted);
-  set("seenWithin", state.found);
-  if (state.match.length > 0 && state.match.length < MATCHES.length) p.set("match", state.match.join(","));
-  ({ analyzed: () => p.set("analyzed", "true"), none: () => p.set("analyzed", "false"),
-     r70: () => p.set("minResumeFit", "70"), r50: () => p.set("minResumeFit", "50"), c70: () => p.set("minContextFit", "70") })[state.fit]?.();
-  return p;
+  return new URLSearchParams({ filter: JSON.stringify(state.f), sort: state.sort, dir: currentDir(), page: state.page, pageSize: state.pageSize });
 }
 
 let jobsRequest = 0;
@@ -633,6 +772,8 @@ $("#modal").addEventListener("click", async (e) => {
   if (act === "v-restore") restoreVersion(el.dataset.kind, el.dataset.id);
   if (act === "v-restore-confirm") restoreVersion(el.dataset.kind, el.dataset.id, true);
   if (act === "run") runAi();
+  if (act === "view-save-confirm") saveView();
+  if (act === "view-delete-confirm") deleteView(Number(el.dataset.id));
   if (act === "stop") {
     try { await api("/api/ai/cancel", {}); toast("Stopping after the requests in flight…"); } catch (err) { toast(err.message, true); }
   }
@@ -1533,6 +1674,204 @@ $("#automation").addEventListener("click", async (e) => {
 // While the panel is open, keep its status current.
 setInterval(() => { if (!$("#automation").hidden) loadAutomation(); }, 5000);
 
+// ---------- filter editor (export and automations) ----------
+
+// The same conditions as the table's column filters, as a form. opts: { q, found, posting } show those rows.
+function filterEditorHtml(id, f, opts = {}) {
+  f = { ...DEFAULT_FILTER, matches: [], ...f };
+  const sel = (name, value, options) => `<select data-f="${name}">${options.map(([v, l]) =>
+    `<option value="${v}"${String(value ?? "") === v ? " selected" : ""}>${l}</option>`).join("")}</select>`;
+  const text = (name, value, placeholder = "", list = "") =>
+    `<input type="text" data-f="${name}" value="${esc(value)}" placeholder="${placeholder}" autocomplete="off"${list ? ` list="${list}"` : ""}>`;
+  const posted = f.postedUnknown ? "unknown" : f.postedWithin == null ? "" : String(f.postedWithin);
+  const postedOptions = [["", "any time"], ["0", "today"], ["3", "within 3 days"], ["7", "within 7 days"], ["14", "within 14 days"], ["29", "within 30 days"], ["unknown", "only jobs with no date"]];
+  if (posted && !postedOptions.some(([v]) => v === posted)) postedOptions.push([posted, `within ${posted} days`]);
+  const found = f.foundWithin == null ? "" : String(f.foundWithin);
+  const foundOptions = [["", "any time"], ["1", "in the last 24 hours"], ["3", "in the last 3 days"], ["7", "in the last 7 days"], ["30", "in the last 30 days"]];
+  if (found && !foundOptions.some(([v]) => v === found)) foundOptions.push([found, `in the last ${found} days`]);
+  return `<div class="crit filter-editor" id="${id}">
+    ${opts.q ? `<span class="crit-name">Search</span><div class="crit-wide">${text("q", f.q, "every word must appear somewhere")}</div>` : ""}
+    <span class="crit-name">Title</span>
+    <label class="crit-field"><span>has any of</span>${text("title", f.title, "e.g. IT, systems, validation")}</label>
+    <label class="crit-field"><span>but none of</span>${text("titleNot", f.titleNot, "e.g. intern, contract")}</label>
+    <span class="crit-name">Company</span>
+    <label class="crit-field"><span>is any of</span>${text("company", f.company, "any company", "companies")}</label>
+    <label class="crit-field"><span>but none of</span>${text("companyNot", f.companyNot, "", "companies")}</label>
+    <span class="crit-name">Location</span>
+    <label class="crit-field"><span>has any of</span>${text("location", f.location, "e.g. remote, Boston, MA")}</label>
+    <label class="crit-field"><span>but none of</span>${text("locationNot", f.locationNot, "e.g. India, Germany")}</label>
+    <span class="crit-name">Title match</span>
+    <div class="crit-wide checks">${MATCHES.map((m) => `<label><input type="checkbox" data-f="matches" value="${m}"${f.matches.includes(m) ? " checked" : ""}>
+      <span class="badge ${matchClass(m === "Unscreened" ? "" : m)}">${m}</span></label>`).join("")}<span class="muted small">none ticked: any</span></div>
+    <span class="crit-name">Posted</span>
+    <div class="crit-wide">${sel("posted", posted, postedOptions)}
+      <label class="inline-check"><input type="checkbox" data-f="includeUndated"${f.includeUndated ? " checked" : ""}> or no posting date given</label></div>
+    ${opts.found ? `<span class="crit-name">Found</span><div class="crit-wide">${sel("foundWithin", found, foundOptions)}</div>` : ""}
+    <span class="crit-name">Shortlist</span>
+    <div class="crit-wide">${sel("starred", f.starred, [["", "starred or not"], ["yes", "only ★ starred"], ["no", "only not starred"]])}</div>
+    <span class="crit-name">AI fit</span>
+    <div class="crit-wide">
+      ${sel("analyzed", f.analyzed == null ? "" : String(f.analyzed), [["", "analyzed or not"], ["true", "only analyzed"], ["false", "only not analyzed"]])}
+      <label class="inline-check">resume fit at least <input type="number" data-f="minResumeFit" min="0" max="100" step="5" placeholder="any" value="${f.minResumeFit ?? ""}"></label>
+      <label class="inline-check">context fit at least <input type="number" data-f="minContextFit" min="0" max="100" step="5" placeholder="any" value="${f.minContextFit ?? ""}"></label>
+    </div>
+    ${opts.posting ? `<span class="crit-name">Still posted</span><div class="crit-wide">${sel("posting", f.posting, [["", "still posted or not"], ["open", "only still posted"], ["removed", "only no longer posted"]])}</div>` : ""}
+  </div>`;
+}
+
+function readFilterEditor(id) {
+  const root = document.getElementById(id);
+  const f = { ...DEFAULT_FILTER, matches: [] };
+  if (!root) return f;
+  const val = (name) => root.querySelector(`[data-f="${name}"]`)?.value ?? "";
+  for (const k of ["q", "title", "titleNot", "company", "companyNot", "location", "locationNot", "starred", "posting"]) f[k] = val(k).trim();
+  f.matches = $$('[data-f="matches"]:checked', root).map((c) => c.value);
+  setPosted(f, val("posted"));
+  f.includeUndated = f.postedWithin != null && Boolean(root.querySelector('[data-f="includeUndated"]')?.checked);
+  f.foundWithin = numberOrNull(val("foundWithin"));
+  f.analyzed = val("analyzed") === "" ? null : val("analyzed") === "true";
+  f.minResumeFit = numberOrNull(val("minResumeFit"));
+  f.minContextFit = numberOrNull(val("minContextFit"));
+  return f;
+}
+
+// ---------- export ----------
+
+const exp = { source: "current", viewId: null, filter: null, columns: "all", picked: null, allColumns: [], tableColumns: [], status: null };
+
+async function openExport() {
+  state.modalView = "export";
+  if (!exp.allColumns.length) {
+    try {
+      const c = await api("api/export/columns");
+      Object.assign(exp, { allColumns: c.all, tableColumns: c.table });
+    } catch (e) { toast(e.message, true); return; }
+  }
+  await loadViews();
+  exp.filter ??= { ...state.f };
+  if (exp.viewId == null) exp.viewId = state.viewId ?? state.views[0]?.id ?? null;
+  try { exp.status = await api("api/export/settings"); } catch { exp.status = null; }
+  renderExport();
+}
+
+function exportSpec() {
+  const spec = { source: exp.source, columns: exp.columns === "pick" ? exp.picked ?? [] : exp.columns };
+  if (exp.source === "current") Object.assign(spec, { filter: state.f, sort: state.sort, dir: currentDir(),
+    name: state.views.find((v) => v.id === state.viewId)?.name });
+  if (exp.source === "custom") Object.assign(spec, { filter: exp.filter, sort: state.sort, dir: currentDir() });
+  if (exp.source === "view") spec.viewId = exp.viewId;
+  return spec;
+}
+
+function renderExport() {
+  const views = state.views;
+  const s = exp.status;
+  const picked = exp.picked ?? exp.tableColumns;
+  const radio = (name, value, current, label, disabled = false) =>
+    `<label class="radio"><input type="radio" name="${name}" value="${value}"${current === value ? " checked" : ""}${disabled ? " disabled" : ""}> ${label}</label>`;
+  openModal(`
+    <h2 id="modal-title">Export jobs to CSV</h2>
+    <div class="export">
+      <fieldset class="field"><legend>Which jobs</legend>
+        ${radio("x-source", "current", exp.source, "The table as it is now: its filters and sort")}
+        ${radio("x-source", "view", exp.source, `A saved view ${views.length ? `<select id="x-view">${views.map((v) =>
+          `<option value="${v.id}"${v.id === exp.viewId ? " selected" : ""}>${esc(v.name)}</option>`).join("")}</select>` : `<span class="muted">(none saved yet)</span>`}`, !views.length)}
+        ${radio("x-source", "all", exp.source, "All jobs")}
+        ${radio("x-source", "custom", exp.source, "Jobs matching these conditions:")}
+        <div id="x-custom"${exp.source === "custom" ? "" : " hidden"}>${filterEditorHtml("x-filter", exp.filter, { q: true, found: true, posting: true })}</div>
+      </fieldset>
+      <fieldset class="field"><legend>Columns</legend>
+        ${radio("x-cols", "all", exp.columns, `All ${fmt(exp.allColumns.length)} columns`)}
+        ${radio("x-cols", "table", exp.columns, "The table's columns (title, company, location, dates, title match, fit, link)")}
+        ${radio("x-cols", "pick", exp.columns, "Pick columns:")}
+        <div class="col-pick" id="x-pick"${exp.columns === "pick" ? "" : " hidden"}>${exp.allColumns.map((c) =>
+          `<label><input type="checkbox" value="${esc(c)}"${picked.includes(c) ? " checked" : ""}> ${esc(c)}</label>`).join("")}</div>
+      </fieldset>
+      <p id="x-plan" class="preview-box small" aria-live="polite">Working out the file…</p>
+      <div class="buttons">
+        <button type="button" class="btn" data-act="close">Close</button>
+        <a class="btn primary" id="x-download" href="#" download>Download CSV</a>
+      </div>
+      <section class="auto-card x-scheduled">
+        <div class="switch-row">
+          <div>
+            <h3>Keep jobs.csv up to date</h3>
+            <p class="muted small">Every ${s?.everyMinutes ?? 10} minutes, when jobs or AI results changed, JobScraper writes every job
+              (all columns) to <code>${esc(s?.file ?? "output/jobs.csv")}</code>. Changes you make to that file in Excel aren't read back;
+              star jobs here instead.</p>
+          </div>
+          <label class="switch"><input type="checkbox" id="x-scheduled" role="switch"${s?.enabled ? " checked" : ""}><span class="slider" aria-hidden="true"></span><span class="sr">Keep jobs.csv up to date</span></label>
+        </div>
+        <p class="muted small" id="x-scheduled-status">${esc(scheduledText(s))}</p>
+      </section>
+    </div>`, true);
+  updateExportPlan();
+}
+
+function scheduledText(s) {
+  if (!s) return "";
+  if (!s.enabled) return "Off.";
+  if (s.lastError) return s.lastError;
+  return s.lastUtc ? `Last written ${ago(s.lastUtc)}: ${fmt(s.lastRows)} jobs.` : "On. It's written within 10 minutes of the next change.";
+}
+
+let planTimer, planSeq = 0;
+function updateExportPlan() {
+  clearTimeout(planTimer);
+  planTimer = setTimeout(async () => {
+    const seq = ++planSeq;
+    const spec = exportSpec();
+    const box = $("#x-plan"), link = $("#x-download");
+    if (!box) return;
+    try {
+      const p = await api("api/export/plan", spec);
+      if (seq !== planSeq || !$("#x-plan")) return;
+      box.innerHTML = `<b>${fmt(p.count)}</b> job${p.count === 1 ? "" : "s"}, ${fmt(p.columns.length)} column${p.columns.length === 1 ? "" : "s"}, saved as <b>${esc(p.fileName)}</b>`;
+      box.classList.remove("error");
+      link.href = "api/export?spec=" + encodeURIComponent(JSON.stringify(spec));
+      link.setAttribute("download", p.fileName);
+      link.classList.remove("disabled");
+      link.removeAttribute("aria-disabled");
+    } catch (e) {
+      if (seq !== planSeq) return;
+      box.textContent = e.message;
+      box.classList.add("error");
+      link.classList.add("disabled");
+      link.setAttribute("aria-disabled", "true");
+    }
+  }, 250);
+}
+
+$("#modal").addEventListener("input", (e) => {
+  if (state.modalView !== "export") return;
+  if (e.target.closest("#x-filter")) { exp.filter = readFilterEditor("x-filter"); updateExportPlan(); }
+});
+$("#modal").addEventListener("change", async (e) => {
+  if (state.modalView !== "export") return;
+  const t = e.target;
+  if (t.name === "x-source") { exp.source = t.value; $("#x-custom").hidden = exp.source !== "custom"; }
+  if (t.id === "x-view") { exp.viewId = Number(t.value); exp.source = "view"; $$('input[name="x-source"]').forEach((r) => (r.checked = r.value === "view")); }
+  if (t.name === "x-cols") { exp.columns = t.value; $("#x-pick").hidden = exp.columns !== "pick"; if (t.value === "pick") exp.picked ??= [...exp.tableColumns]; }
+  if (t.closest("#x-pick")) exp.picked = $$("#x-pick input:checked").map((c) => c.value);
+  if (t.closest("#x-filter")) exp.filter = readFilterEditor("x-filter");
+  if (t.id === "x-scheduled") {
+    try {
+      exp.status = await api("api/export/settings", { enabled: t.checked });
+      toast(t.checked ? "jobs.csv is kept up to date again." : "jobs.csv is no longer updated.");
+    } catch (err) { t.checked = !t.checked; toast(err.message, true); }
+    $("#x-scheduled-status").textContent = scheduledText(exp.status);
+    return;
+  }
+  updateExportPlan();
+});
+$("#modal").addEventListener("click", (e) => {
+  const link = e.target.closest("#x-download");
+  if (link && link.classList.contains("disabled")) e.preventDefault();
+  else if (link) toast("Downloading… large exports take a few seconds.");
+});
+
+$("#btn-export").addEventListener("click", openExport);
+
 // ---------- keyboard ----------
 
 document.addEventListener("keydown", (e) => {
@@ -1552,6 +1891,7 @@ document.addEventListener("keydown", (e) => {
 // ---------- start ----------
 
 syncFilters();
+loadViews();
 loadSites();
 loadJobs();
 loadAiInfo();

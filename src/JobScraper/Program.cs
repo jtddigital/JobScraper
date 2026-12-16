@@ -20,10 +20,12 @@ using Microsoft.Extensions.Options;
 //   JobScraper screen-titles [--site S] [--days N] [--limit N] [--only-new] [--redo] [--dry-run]
 //                                    rate job titles against your resume/context (AI) to help build the short list
 //   JobScraper analyze [--site S] [--limit N] [--only-new] [--redo] [--dry-run]
-//                                    analyze the jobs marked in the ShortList column (AI)
+//                                    analyze the jobs on your shortlist (AI)
+//   JobScraper export [--view NAME | --all] [--columns all|table] [--out FILE]
+//                                    write jobs to a CSV file (default: output/exports/, named after the view)
 // Settings can be overridden on any command line as --Section:Key=value, e.g. --Ai:TitleModel=claude-haiku-5-5
 
-string[] commands = ["test", "list", "screen-titles", "analyze"];
+string[] commands = ["test", "list", "screen-titles", "analyze", "export"];
 var command = args.FirstOrDefault() is { } first && commands.Contains(first) ? first : null;
 
 if (command is not null)
@@ -38,6 +40,7 @@ if (command is not null)
         "test" => await Commands.TestAsync(host.Services, cb.Environment, rest.FirstOrDefault()),
         "list" => Commands.List(host.Services, cb.Environment),
         "screen-titles" => await AiCommands.ScreenTitlesAsync(host.Services, rest),
+        "export" => await Commands.ExportAsync(host.Services, rest),
         _ => await AiCommands.AnalyzeAsync(host.Services, rest),
     };
 }
@@ -98,6 +101,8 @@ static void AddServices(IServiceCollection services, IConfiguration config, IHos
         return db;
     });
     services.AddSingleton<JobStore>();
+    services.AddSingleton<SavedViews>();
+    services.AddSingleton<JobExport>();
     services.AddSingleton<PostingFetcher>();
     services.AddSingleton<ProfileFiles>();
     services.AddTransient<JobAi>();
@@ -115,6 +120,8 @@ static void AddBackgroundServices(IServiceCollection services)
     services.AddHostedService(sp => sp.GetRequiredService<AutoScreener>());
     services.AddSingleton<JobNotifier>();
     services.AddHostedService(sp => sp.GetRequiredService<JobNotifier>());
+    services.AddSingleton<ScheduledExport>();
+    services.AddHostedService(sp => sp.GetRequiredService<ScheduledExport>());
 }
 
 static string ResolvePath(string p, IHostEnvironment env) => Path.IsPathRooted(p) ? p : Path.Combine(env.ContentRootPath, p);
@@ -253,6 +260,43 @@ static class Commands
 
     private static string Age(JobPosting j, DateTimeOffset now) =>
         PostedAge.DaysSince(j.Posted, now) is { } days ? $"{days} days ago ({j.Posted})" : j.Posted is null ? "posted ?" : $"posted '{j.Posted}' (not understood)";
+
+    /// <summary>Writes a saved view (or all jobs) to a CSV file.</summary>
+    public static async Task<int> ExportAsync(IServiceProvider sp, string[] args)
+    {
+        string? Opt(string name)
+        {
+            var i = Array.FindIndex(args, a => a.Equals(name, StringComparison.OrdinalIgnoreCase));
+            return i >= 0 && i + 1 < args.Length ? args[i + 1] : null;
+        }
+        var views = sp.GetRequiredService<SavedViews>();
+        var export = sp.GetRequiredService<JobExport>();
+        ExportSpec spec;
+        if (Opt("--view") is { } name)
+        {
+            if (views.Find(name) is not { } view)
+            {
+                Console.Error.WriteLine($"No saved view named \"{name}\". Saved views: " +
+                                        (views.List() is { Count: > 0 } all ? string.Join(", ", all.Select(v => $"\"{v.Name}\"")) : "none yet (save one in the web UI)"));
+                return 1;
+            }
+            spec = new ExportSpec { Source = "view", ViewId = view.Id };
+        }
+        else if (args.Any(a => a.Equals("--all", StringComparison.OrdinalIgnoreCase))) spec = new ExportSpec { Source = "all" };
+        else
+        {
+            Console.Error.WriteLine("Usage: JobScraper export --view \"name\" | --all [--columns all|table] [--out file.csv]");
+            return 2;
+        }
+        if (Opt("--columns") is { } columns) spec = spec with { Columns = System.Text.Json.JsonSerializer.SerializeToElement(columns) };
+
+        var plan = export.Resolve(spec, DateTime.Now);
+        var db = sp.GetRequiredService<JobScraper.Data.JobDb>();
+        var path = Path.GetFullPath(Opt("--out") ?? Path.Combine(Path.GetDirectoryName(db.FilePath)!, "exports", plan.FileName));
+        var rows = await export.WriteFileAsync(plan, path, CancellationToken.None);
+        Console.WriteLine($"{rows:N0} jobs ({plan.Description}), {plan.Columns.Count} columns, written to {path}");
+        return 0;
+    }
 
     public static int List(IServiceProvider sp, IHostEnvironment env)
     {
