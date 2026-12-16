@@ -41,13 +41,18 @@ public static partial class AiPrompts
         Extract the posting's key details, then judge the fit:
         - resume: how well their experience and skills match what the role requires.
         - context (only when a context file is provided): how well the role matches what they say they want, such as role
-          type, seniority, location or remote work, industry, pay and deal-breakers.
+          type, seniority, location or remote work, industry, pay and deal-breakers. Pay above what they're looking for is
+          always good: never lower a fit because a job pays more than their target; only pay below it counts against the job.
 
         For each judgement give:
         - fit: an integer from 0 to 100 (80 and up strong, 60-79 good, 40-59 partial, under 40 weak)
         - relevance: a short label of at most 8 words for what this job is to them, e.g. "It's an IT job" or
           "Adjacent: clinical data management"
         - rationale: one to three sentences naming the specific matches and gaps
+
+        salary_estimate: the annual base pay as one number in the posting's currency: the middle of a stated range (100,000 -
+        150,000 gives 125000), the amount itself when only one is given, hourly pay times 2080, monthly pay times 12; 0 when
+        no pay is stated.
 
         Use only what the posting states; write "Not stated" for details it does not give. If the posting text is missing or
         unusable, say so in the summary and judge from the title and metadata.
@@ -99,6 +104,7 @@ public static partial class AiPrompts
             "seniority": { "type": "string", "description": "e.g. Entry, Associate, Mid, Senior, Lead, Manager, Director, VP" },
             "work_mode": { "type": "string", "enum": ["Remote", "Hybrid", "Onsite", "Not stated"] },
             "salary": { "type": "string", "description": "Pay range as stated, or Not stated" },
+            "salary_estimate": { "type": "integer", "description": "Annual base pay: the middle of the range, or 0 when not stated" },
             "key_requirements": { "type": "array", "items": { "type": "string" }, "description": "The most important requirements, a few words each" },
             "resume":
         """;
@@ -106,7 +112,7 @@ public static partial class AiPrompts
     private static string AnalysisSchemaJson(bool withContext) =>
         AnalysisSchemaStart + JudgementSchema
         + (withContext ? ", \"context\": " + JudgementSchema : "")
-        + "}, \"required\": [\"summary\", \"seniority\", \"work_mode\", \"salary\", \"key_requirements\", \"resume\""
+        + "}, \"required\": [\"summary\", \"seniority\", \"work_mode\", \"salary\", \"salary_estimate\", \"key_requirements\", \"resume\""
         + (withContext ? ", \"context\"" : "")
         + "], \"additionalProperties\": false }";
 

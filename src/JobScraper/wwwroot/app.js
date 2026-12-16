@@ -40,9 +40,11 @@ const clock = (iso) => (iso ? new Date(iso).toLocaleTimeString(undefined, { hour
 const DEFAULT_FILTER = {
   q: "", title: "", titleNot: "", company: "", companyNot: "", location: "", locationNot: "", site: "",
   postedWithin: null, includeUndated: false, postedUnknown: false, foundWithin: null, matches: ["High", "Medium"],
-  starred: "", analyzed: null, minResumeFit: null, minContextFit: null, posting: "",
+  starred: "", analyzed: null, minResumeFit: null, minContextFit: null, posting: "", status: "",
 };
-const DEFAULTS = { sort: "match", dir: "", pageSize: 50 };
+// Sorting: columns in priority order, e.g. [{ col: "match", dir: "desc" }, { col: "title", dir: "asc" }]; [] is no sorting.
+const DEFAULT_SORTS = [{ col: "match", dir: "desc" }];
+const DEFAULTS = { sorts: DEFAULT_SORTS, pageSize: 50 };
 const STORE_KEY = "jobscraper.filters.v3";
 const LEGACY_KEY = "jobscraper.filters.v2";
 
@@ -62,9 +64,9 @@ function legacyFilter(o) {
 const saved = (() => {
   try {
     const v3 = JSON.parse(localStorage.getItem(STORE_KEY) || "null");
-    if (v3) return { ...v3, f: { ...DEFAULT_FILTER, ...v3.f } };
+    if (v3) return { ...v3, f: { ...DEFAULT_FILTER, ...v3.f }, sorts: v3.sorts ?? parseSorts(v3.sort, v3.dir) };
     const v2 = JSON.parse(localStorage.getItem(LEGACY_KEY) || "null");
-    if (v2) return { sort: v2.sort, dir: v2.dir, pageSize: v2.pageSize, f: legacyFilter(v2) };
+    if (v2) return { sorts: parseSorts(v2.sort, v2.dir), pageSize: v2.pageSize, f: legacyFilter(v2) };
   } catch { /* start fresh */ }
   return {};
 })();
@@ -74,7 +76,7 @@ const state = {
 };
 
 function saveFilters() {
-  localStorage.setItem(STORE_KEY, JSON.stringify({ f: state.f, sort: state.sort, dir: state.dir, pageSize: state.pageSize, viewId: state.viewId }));
+  localStorage.setItem(STORE_KEY, JSON.stringify({ f: state.f, sorts: state.sorts, pageSize: state.pageSize, viewId: state.viewId }));
 }
 
 // The AI fit column's single choice, in terms of the filter.
@@ -110,8 +112,16 @@ function setSelect(sel, value, label) {
 }
 
 // Natural first-click direction for each column (matches the server).
-const defaultDir = (sort) => (["title", "company", "location", "posted"].includes(sort) ? "asc" : "desc");
-const currentDir = () => state.dir || defaultDir(state.sort);
+function defaultDir(col) { return ["title", "company", "location", "posted"].includes(col) ? "asc" : "desc"; }
+
+// "match:desc,title:asc" (or a single column with a direction, from older saved views) to a list; "none" is no sorting.
+function parseSorts(sort, dir) {
+  if (sort === "none") return [];
+  if (!sort) return [...DEFAULT_SORTS];
+  return String(sort).split(",").map((p) => p.split(":")).filter(([c]) => c)
+    .map(([col, d]) => ({ col, dir: d || dir || defaultDir(col) }));
+}
+const sortParam = (sorts = state.sorts) => (sorts.length ? sorts.map((s) => `${s.col}:${s.dir}`).join(",") : "none");
 
 // ---------- toast ----------
 
@@ -140,6 +150,7 @@ async function loadStats(resetBaseline = false) {
     chip("High matches", s.matches?.High ?? 0, "high", "Titles that best match your resume and context"),
     chip("&#9733; shortlisted", s.shortlisted, "short", "Your shortlist"),
     chip("analyzed", s.analyzed, "analyzed", "Jobs with an AI analysis"),
+    ...(s.applied ? [chip("applied", s.applied, "applied", "Jobs you marked as applied")] : []),
     ...(s.removed ? [chip("no longer posted", s.removed, "removed", "Jobs taken down from their sites (kept in the list, marked)")] : []),
     chip("companies", s.companies, null),
   ].join("");
@@ -158,9 +169,10 @@ $("#stats").addEventListener("click", (e) => {
   Object.assign(state, DEFAULTS, { pageSize: state.pageSize, f: { ...DEFAULT_FILTER, matches: [] } });
   if (act === "new") state.f.foundWithin = 1;
   if (act === "high") state.f.matches = ["High"];
-  if (act === "short") Object.assign(state, { sort: "fit" }), (state.f.starred = "yes");
-  if (act === "analyzed") Object.assign(state, { sort: "fit" }), (state.f.analyzed = true);
-  if (act === "removed") Object.assign(state, { sort: "found" }), (state.f.posting = "removed");
+  if (act === "short") Object.assign(state, { sorts: [{ col: "fit", dir: "desc" }] }), (state.f.starred = "yes");
+  if (act === "analyzed") Object.assign(state, { sorts: [{ col: "fit", dir: "desc" }] }), (state.f.analyzed = true);
+  if (act === "removed") Object.assign(state, { sorts: [{ col: "found", dir: "desc" }] }), (state.f.posting = "removed");
+  if (act === "applied") Object.assign(state, { sorts: [{ col: "found", dir: "desc" }] }), (state.f.status = "applied");
   reload();
 });
 
@@ -236,13 +248,15 @@ function syncFilters() {
   $("#page-size").value = String(state.pageSize);
   $$("#cf-match input[type=checkbox]").forEach((c) => (c.checked = f.matches.includes(c.value)));
   $("#cf-match .multi-btn").textContent = matchLabel() + " ▾";
+  $("#cf-status").value = f.status || "";
   for (const th of $$("thead th[data-col]")) {
-    const active = th.dataset.col === state.sort;
-    th.classList.toggle("sorted", active);
-    th.setAttribute("aria-sort", active ? (currentDir() === "asc" ? "ascending" : "descending") : "none");
-    th.querySelector(".sort i").textContent = active ? (currentDir() === "asc" ? " ▲" : " ▼") : "";
+    const i = state.sorts.findIndex((s) => s.col === th.dataset.col);
+    const s = state.sorts[i];
+    th.classList.toggle("sorted", i >= 0);
+    th.setAttribute("aria-sort", i === 0 ? (s.dir === "asc" ? "ascending" : "descending") : "none");
+    th.querySelector(".sort i").textContent = s ? ` ${s.dir === "asc" ? "▲" : "▼"}${state.sorts.length > 1 ? i + 1 : ""}` : "";
     const filtered = { star: f.starred, title: (f.title + f.titleNot).trim(), company: (f.company + f.companyNot).trim(),
-      location: (f.location + f.locationNot).trim(), posted: postedValue(f), found: f.foundWithin ?? "", fit,
+      location: (f.location + f.locationNot).trim(), posted: postedValue(f), found: f.foundWithin ?? "", fit, status: f.status,
       match: f.matches.length && f.matches.length < MATCHES.length ? "x" : "" }[th.dataset.col];
     th.classList.toggle("filtered", Boolean(filtered));
   }
@@ -278,17 +292,33 @@ $("#f-posting").addEventListener("change", (e) => { state.f.posting = e.target.v
 $("#cf-star").addEventListener("change", (e) => { state.f.starred = e.target.value; reload(); });
 $("#cf-posted").addEventListener("change", (e) => { setPosted(state.f, e.target.value); reload(); });
 $("#cf-found").addEventListener("change", (e) => { state.f.foundWithin = e.target.value === "" ? null : Number(e.target.value); reload(); });
+$("#cf-status").addEventListener("change", (e) => { state.f.status = e.target.value; reload(); });
 $("#cf-fit").addEventListener("change", (e) => {
   if (e.target.value !== "custom") setFit(state.f, e.target.value);
   reload();
 });
 
+// Click: sort by this column (again: reverse; a third time: stop sorting). Shift+click: add it as the next sort key,
+// or reverse / remove it if it's already one.
 $("thead").addEventListener("click", (e) => {
   const sortButton = e.target.closest(".sort");
   if (!sortButton) return;
-  const key = sortButton.dataset.sort;
-  if (state.sort === key) state.dir = currentDir() === "asc" ? "desc" : "asc";
-  else Object.assign(state, { sort: key, dir: "" });
+  const col = sortButton.dataset.sort;
+  const natural = defaultDir(col);
+  const i = state.sorts.findIndex((s) => s.col === col);
+  const next = (s) => (s.dir === natural ? { col, dir: natural === "asc" ? "desc" : "asc" } : null); // natural → reverse → off
+  if (e.shiftKey) {
+    if (i < 0) state.sorts = [...state.sorts, { col, dir: natural }];
+    else {
+      const n = next(state.sorts[i]);
+      state.sorts = n ? state.sorts.map((s, j) => (j === i ? n : s)) : state.sorts.filter((_, j) => j !== i);
+    }
+  } else if (state.sorts.length === 1 && i === 0) {
+    const n = next(state.sorts[0]);
+    state.sorts = n ? [n] : [];
+  } else {
+    state.sorts = [{ col, dir: natural }];
+  }
   reload();
 });
 
@@ -339,7 +369,7 @@ function renderViewPicker() {
 }
 
 function applyView(v) {
-  Object.assign(state, { f: { ...DEFAULT_FILTER, ...v.filter }, sort: v.sort || DEFAULTS.sort, dir: v.dir || "", viewId: v.id });
+  Object.assign(state, { f: { ...DEFAULT_FILTER, ...v.filter }, sorts: parseSorts(v.sort, v.dir), viewId: v.id });
   reload(true);
 }
 
@@ -354,7 +384,7 @@ function showSaveView() {
   const current = state.views.find((v) => v.id === state.viewId);
   openModal(`
     <h2 id="modal-title">Save this view</h2>
-    <p class="muted">Saves the table's filters and sort under a name, to use again here, in the export and in automations.</p>
+    <p class="muted">Saves the table's filters and sorting under a name, to use again here, in the export and in automations.</p>
     <label class="field"><span>Name</span><input type="text" id="view-name" maxlength="80" autocomplete="off" value="${esc(current?.name ?? "")}"></label>
     <p class="muted small" id="view-name-note"></p>
     <div class="buttons"><button type="button" class="btn" data-act="close">Cancel</button>
@@ -374,7 +404,7 @@ function showSaveView() {
 async function saveView() {
   const name = $("#view-name").value.trim();
   try {
-    const v = await api("api/views", { name, filter: state.f, sort: state.sort, dir: state.dir || null });
+    const v = await api("api/views", { name, filter: state.f, sort: sortParam() });
     closeModal();
     await loadViews();
     state.viewId = v.id;
@@ -415,7 +445,7 @@ $("#view-delete").addEventListener("click", confirmDeleteView);
 // ---------- jobs table ----------
 
 function query() {
-  return new URLSearchParams({ filter: JSON.stringify(state.f), sort: state.sort, dir: currentDir(), page: state.page, pageSize: state.pageSize });
+  return new URLSearchParams({ filter: JSON.stringify(state.f), sort: sortParam(), page: state.page, pageSize: state.pageSize });
 }
 
 let jobsRequest = 0;
@@ -447,7 +477,8 @@ function fitPills(j) {
 function renderRows() {
   $("#rows").innerHTML = state.items.map((j) => {
     const reason = j.analyzed && j.resumeRelevance ? j.resumeRelevance : j.titleReason;
-    const classes = [state.selected === j.key ? "selected" : "", j.removedUtc ? "removed" : ""].filter(Boolean).join(" ");
+    const classes = [state.selected === j.key ? "selected" : "", j.removedUtc ? "removed" : "", j.status === "rejected" ? "rejected" : ""]
+      .filter(Boolean).join(" ");
     const gone = j.removedUtc
       ? ` <span class="badge gone" title="The scraper noticed it was gone on ${esc(new Date(j.removedUtc).toLocaleString())}">No longer posted · ${esc(ago(j.removedUtc))}</span>` : "";
     return `<tr data-key="${esc(j.key)}"${classes ? ` class="${classes}"` : ""}>
@@ -459,6 +490,7 @@ function renderRows() {
       <td class="num muted" title="${esc(j.firstSeenUtc)}">${esc(ago(j.firstSeenUtc))}</td>
       <td><span class="badge ${matchClass(j.titleMatch)}">${esc(j.titleMatch || "Unscreened")}</span></td>
       <td>${fitPills(j)}</td>
+      <td class="c-status">${statusButtons(j.status)}</td>
     </tr>`;
   }).join("");
   $("#empty").hidden = state.items.length > 0;
@@ -471,7 +503,9 @@ function renderRows() {
 $("#rows").addEventListener("click", (e) => {
   const tr = e.target.closest("tr[data-key]");
   if (!tr) return;
-  if (e.target.closest(".star")) toggleStar(tr.dataset.key);
+  const mark = e.target.closest("[data-status]");
+  if (mark) setStatus(tr.dataset.key, mark.dataset.status);
+  else if (e.target.closest(".star")) toggleStar(tr.dataset.key);
   else openDrawer(tr.dataset.key);
 });
 
@@ -507,6 +541,50 @@ async function toggleStar(key) {
     loadStats();
   } catch (e) {
     showStar(key, !on);
+    toast(e.message, true);
+  }
+}
+
+// ---------- your review: applied / not interested ----------
+
+const STATUS_LABEL = { applied: "Applied", rejected: "Not interested" };
+
+function statusButtons(status) {
+  return `<span class="marks">
+    <button type="button" class="mark applied" data-status="applied" aria-pressed="${status === "applied"}" title="${status === "applied" ? "Applied (click to clear)" : "Mark as applied"}">✓</button>
+    <button type="button" class="mark rejected" data-status="rejected" aria-pressed="${status === "rejected"}" title="${status === "rejected" ? "Not interested (click to clear)" : "Mark as not interested"}">✕</button>
+  </span>`;
+}
+
+function statusNow(key) {
+  return state.items.find((j) => j.key === key)?.status ?? (state.detail?.Key === key ? state.detail.Status : "") ?? "";
+}
+
+function showStatus(key, status) {
+  const row = state.items.find((j) => j.key === key);
+  if (row) row.status = status;
+  for (const tr of $$("#rows tr[data-key]")) {
+    if (tr.dataset.key !== key) continue;
+    tr.classList.toggle("rejected", status === "rejected");
+    tr.querySelector("td.c-status").innerHTML = statusButtons(status);
+  }
+  if (state.detail?.Key === key) {
+    state.detail.Status = status;
+    renderDrawer();
+  }
+}
+
+// Clicking the current mark clears it.
+async function setStatus(key, status) {
+  const before = statusNow(key);
+  const next = before === status ? "" : status;
+  showStatus(key, next);
+  try {
+    await api("api/status", { keys: [key], status: next });
+    toast(next ? `Marked as ${STATUS_LABEL[next].toLowerCase()}` : "Mark cleared");
+    loadStats();
+  } catch (e) {
+    showStatus(key, before);
     toast(e.message, true);
   }
 }
@@ -563,6 +641,8 @@ function renderDrawer() {
     d.FirstSeenUtc ? `Found ${new Date(d.FirstSeenUtc).toLocaleDateString()}` : "",
     d.Department, d.Seniority, d.WorkMode && d.WorkMode !== "Not stated" ? d.WorkMode : "",
     d.Salary && d.Salary !== "Not stated" ? d.Salary : "",
+    d.SalaryEstimate ? `Estimated ${Number(d.SalaryEstimate).toLocaleString()} a year` : "",
+    d.Status ? `${STATUS_LABEL[d.Status] ?? d.Status}${d.StatusUtc ? " · " + new Date(d.StatusUtc).toLocaleDateString() : ""}` : "",
   ].filter(Boolean).map((f) => `<span class="fact">${esc(f)}</span>`).join("");
   const reqs = (d.KeyRequirements || "").split(";").map((r) => r.trim()).filter(Boolean);
 
@@ -577,6 +657,8 @@ function renderDrawer() {
       ${url ? `<a class="btn primary" href="${esc(url)}" target="_blank" rel="noopener noreferrer">Open posting &#8599;</a>` : ""}
       <button type="button" class="btn" data-act="star" aria-pressed="${on}">${on ? "&#9733; On your shortlist" : "&#9734; Add to shortlist"}</button>
       <button type="button" class="btn" data-act="analyze">${analyzed ? "Re-analyze" : "Analyze this job"}</button>
+      <button type="button" class="btn mark-btn" data-act="status" data-status="applied" aria-pressed="${d.Status === "applied"}">✓ ${d.Status === "applied" ? "Applied" : "I've applied"}</button>
+      <button type="button" class="btn mark-btn" data-act="status" data-status="rejected" aria-pressed="${d.Status === "rejected"}">✕ Not interested</button>
     </div>
     <div class="facts">${facts}</div>
     <div class="section">
@@ -604,6 +686,7 @@ $("#drawer").addEventListener("click", (e) => {
   if (!d) return;
   if (act === "star") toggleStar(d.Key);
   if (act === "analyze") startAi({ kind: "analyze", keys: [d.Key], redo: Boolean(d.AnalyzedUtc) });
+  if (act === "status") setStatus(d.Key, e.target.closest("[data-status]").dataset.status);
 });
 $("#scrim").addEventListener("click", () => { closeDrawer(); closeProfile(); closeAutomation(); closeSettings(); });
 
@@ -1443,10 +1526,10 @@ async function loadHistory() {
   if (!auto.editing) { box.innerHTML = `<p class="muted">Nothing sent yet.</p>`; return; }
   let rows;
   try { rows = await api(`api/automations/${auto.editing}/history`); } catch { return; }
-  box.innerHTML = rows.length ? `<ul class="versions">${rows.map((r) => `
+  box.innerHTML = rows.length ? `<ul class="versions sent-list">${rows.map((r) => `
     <li class="version">
       <div class="v-main">
-        <div>${r.match ? `<span class="badge ${matchClass(r.match)}">${esc(r.match)}</span> ` : ""}<b>${esc(r.title)}</b></div>
+        <div>${r.match ? `<span class="badge ${matchClass(r.match)}">${esc(r.match)}</span> ` : ""}<button type="button" class="link job-link" data-key="${esc(r.key)}" title="Open this job's details">${esc(r.title)}</button></div>
         <div class="muted">${esc(r.company)} · ${esc(ago(r.at))}${r.ok ? "" : ` · <span class="error">not sent: ${esc(r.error)}</span>`}</div>
       </div>
     </li>`).join("")}</ul>` : `<p class="muted">Nothing sent yet.</p>`;
@@ -1839,6 +1922,8 @@ $("#automation").addEventListener("click", async (e) => {
     closeEditor();
   }
   if (act === "wh-load-view") loadViewIntoEditor();
+  const jobLink = e.target.closest(".job-link");
+  if (jobLink) openDrawer(jobLink.dataset.key);
   if (act === "ntfy-topic") {
     $("#wh-url").value = `https://ntfy.sh/${suggestedTopic}`;
     updateWebhookState();
@@ -2062,6 +2147,8 @@ function filterEditorHtml(id, f, opts = {}) {
       <label class="inline-check">resume fit at least <input type="number" data-f="minResumeFit" min="0" max="100" step="5" placeholder="any" value="${f.minResumeFit ?? ""}"></label>
       <label class="inline-check">context fit at least <input type="number" data-f="minContextFit" min="0" max="100" step="5" placeholder="any" value="${f.minContextFit ?? ""}"></label>
     </div>
+    <span class="crit-name">Reviewed</span>
+    <div class="crit-wide">${sel("status", f.status, [["", "any"], ["none", "not marked yet"], ["active", "anything but not interested"], ["applied", "applied"], ["rejected", "not interested"]])}</div>
     ${opts.posting ? `<span class="crit-name">Still posted</span><div class="crit-wide">${sel("posting", f.posting, [["", "still posted or not"], ["open", "only still posted"], ["removed", "only no longer posted"]])}</div>` : ""}
   </div>`;
 }
@@ -2071,7 +2158,7 @@ function readFilterEditor(id) {
   const f = { ...DEFAULT_FILTER, matches: [] };
   if (!root) return f;
   const val = (name) => root.querySelector(`[data-f="${name}"]`)?.value ?? "";
-  for (const k of ["q", "title", "titleNot", "company", "companyNot", "location", "locationNot", "starred", "posting"]) f[k] = val(k).trim();
+  for (const k of ["q", "title", "titleNot", "company", "companyNot", "location", "locationNot", "starred", "posting", "status"]) f[k] = val(k).trim();
   f.matches = $$('[data-f="matches"]:checked', root).map((c) => c.value);
   setPosted(f, val("posted"));
   f.includeUndated = f.postedWithin != null && Boolean(root.querySelector('[data-f="includeUndated"]')?.checked);
@@ -2103,9 +2190,9 @@ async function openExport() {
 
 function exportSpec() {
   const spec = { source: exp.source, columns: exp.columns === "pick" ? exp.picked ?? [] : exp.columns };
-  if (exp.source === "current") Object.assign(spec, { filter: state.f, sort: state.sort, dir: currentDir(),
+  if (exp.source === "current") Object.assign(spec, { filter: state.f, sort: sortParam(),
     name: state.views.find((v) => v.id === state.viewId)?.name });
-  if (exp.source === "custom") Object.assign(spec, { filter: exp.filter, sort: state.sort, dir: currentDir() });
+  if (exp.source === "custom") Object.assign(spec, { filter: exp.filter, sort: sortParam() });
   if (exp.source === "view") spec.viewId = exp.viewId;
   return spec;
 }

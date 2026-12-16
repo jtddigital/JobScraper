@@ -11,19 +11,22 @@ it keeps checking the career sites on schedule and also serves the page at **htt
 depend on the page being open, and stopping JobScraper stops both. In the page you can:
 
 * **Sort and filter by column, like a spreadsheet.** Click a column name to sort by it; click it again to reverse the
-  order. Each column has its own filter under its name:
+  order, and a third time to stop sorting (the newest jobs found come first). Shift+click another column to sort by it
+  next (the arrows are numbered). Each column has its own filter under its name:
   * shortlisted or not;
   * title, company and location each have "has any of" and "but none of" boxes, the same as the notification
     criteria. Separate alternatives with commas (`remote, boston` matches either); every word of one alternative must
-    appear;
+    appear. Put a word or phrase in quotes to match it only as a whole word: "but none of" `"er"` drops "ER Nurse" but
+    keeps "Manager" (this works in every text filter, the search box included);
   * when the job was posted (or "No date");
   * when the scraper found it;
   * title match (any mix of High / Medium / Low / None / Unscreened);
-  * AI fit (analyzed, not analyzed, resume or context fit of 70+).
+  * AI fit (analyzed, not analyzed, resume or context fit of 70+);
+  * status: what you marked (below), or hide the jobs you're not interested in.
 
   The search box above the table searches every column. Filtered columns are underlined, and filters and sorting are
   remembered. The table, the export and the automations all use the same conditions, matched the same way.
-* **Save views.** *Save view…* next to the search box names the table's filters and sort; pick a saved view from the
+* **Save views.** *Save view…* next to the search box names the table's filters and sorting (all its columns); pick a saved view from the
   list to get it back, or use it in the export and as the starting point of an automation.
 * **Export to Excel.** *Export* in the header downloads a CSV of the table as it is now (all its filters and sort, every
   matching job, not just the page), a saved view, all jobs, or conditions you set in the dialog. Choose all columns, the
@@ -37,6 +40,8 @@ depend on the page being open, and stopping JobScraper stops both. In the page y
   "No longer posted" badge saying when that was noticed. The selector next to the search box shows all jobs, only
   those still posted, or only those gone. Notifications are never sent for jobs that are gone.
 * **Star jobs** to put them on your shortlist (the `ShortList` column).
+* **Mark jobs you've dealt with:** ✓ *applied* or ✕ *not interested*, in the Status column or the job's details (click
+  again to clear). Not-interested jobs are dimmed, and the Status filter can hide them.
 * **Click a job** for its details: the posting link, the title-match reason, and the AI analysis (resume and context
   fit with rationale, summary, seniority, work mode, salary, key requirements).
 * **Keep your resume and context current** under *Resume & context* in the header:
@@ -354,7 +359,9 @@ the scraper keeps running meanwhile.
 4. **Mark your short list:** star jobs in the [web UI](#web-ui).
 5. **Analyze** the short list. For each marked job the full posting is fetched and Claude fills `ResumeFit` (0-100),
    `ResumeRelevance` (e.g. "It's an IT job"), `ResumeRationale`, `ContextFit` / `ContextRelevance` / `ContextRationale`
-   (when there is a context file), `Summary`, `Seniority`, `WorkMode`, `Salary`, `KeyRequirements` and `AnalyzedUtc`:
+   (when there is a context file), `Summary`, `Seniority`, `WorkMode`, `Salary`, `SalaryEstimate` (the annual pay as
+   one number: the middle of a posted range, so 100,000 - 150,000 gives 125000), `KeyRequirements` and `AnalyzedUtc`.
+   Pay above what your context asks for is always treated as good, never as a worse fit:
    ```powershell
    dotnet run --project src/JobScraper --no-build -- analyze
    ```

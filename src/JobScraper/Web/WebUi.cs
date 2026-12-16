@@ -30,6 +30,9 @@ public sealed class UiOptions
 
 public sealed record ShortListRequest(string[] Keys, bool On);
 
+/// <summary>"applied", "rejected" (not interested), or "" to clear.</summary>
+public sealed record StatusRequest(string[] Keys, string? Status);
+
 public sealed record ExportSettingsRequest(bool Enabled);
 
 public sealed record AutoScreenRequest(bool AutoScreen);
@@ -156,6 +159,18 @@ public static class WebUi
             catch (Exception ex) when (JobBoard.IsBusy(ex))
             {
                 return Results.Conflict(new { error = "The database is busy; try again in a moment." });
+            }
+        });
+
+        api.MapPost("/status", (JobBoard board, StatusRequest req) =>
+        {
+            try
+            {
+                return Results.Ok(new { changed = board.SetStatus(req.Keys, req.Status ?? "") });
+            }
+            catch (ArgumentException ex)
+            {
+                return Results.BadRequest(new { error = ex.Message });
             }
         });
 

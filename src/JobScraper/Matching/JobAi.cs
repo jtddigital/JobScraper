@@ -11,7 +11,8 @@ public sealed record Judgement(int Fit, string Relevance, string Rationale);
 
 /// <summary>What the analysis returns for one posting (property names match the JSON schema, snake_case).</summary>
 public sealed record PostingAnalysis(
-    string Summary, string Seniority, string WorkMode, string Salary, List<string> KeyRequirements, Judgement Resume, Judgement? Context);
+    string Summary, string Seniority, string WorkMode, string Salary, List<string> KeyRequirements, Judgement Resume, Judgement? Context,
+    int? SalaryEstimate = null);
 
 /// <summary>Claude declined (stop_reason "refusal") even after the server-side fallback.</summary>
 public sealed class AiRefusalException(string? category, string? explanation)

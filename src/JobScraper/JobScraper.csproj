@@ -29,6 +29,11 @@
     <PackageReference Include="Microsoft.Extensions.Http" Version="10.0.11" />
   </ItemGroup>
   <!-- Ship templates next to the exe; when running as a Windows Service the content root is the install folder. -->
+  <!-- Your data and personal files are never part of a build or publish (the SDK copies every *.json by default). -->
+  <ItemGroup>
+    <Content Remove="output\**;ai\**;Ai\**" />
+    <None Remove="output\**;ai\**;Ai\**" />
+  </ItemGroup>
   <ItemGroup>
     <None Include="sites\**\*.json;presets\**\*.json;wwwroot\**\*" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>

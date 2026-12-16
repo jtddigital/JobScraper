@@ -103,11 +103,12 @@ public sealed class AiResults(JobDb db)
             var a = JsonSerializer.Deserialize<PostingAnalysis>(json, Json)!;
             JobDb.Exec(c, """
                 UPDATE jobs SET resume_fit = $rf, resume_relevance = $rr, resume_rationale = $rra, context_fit = $cf, context_relevance = $cr,
-                  context_rationale = $cra, summary = $sum, seniority = $sen, work_mode = $wm, salary = $sal, key_requirements = $kr, analyzed_utc = $at
+                  context_rationale = $cra, summary = $sum, seniority = $sen, work_mode = $wm, salary = $sal, salary_estimate = $se,
+                  key_requirements = $kr, analyzed_utc = $at
                 WHERE id = $id
                 """, tx, ("$rf", a.Resume.Fit), ("$rr", a.Resume.Relevance), ("$rra", a.Resume.Rationale), ("$cf", a.Context?.Fit),
                 ("$cr", a.Context?.Relevance), ("$cra", a.Context?.Rationale), ("$sum", a.Summary), ("$sen", a.Seniority), ("$wm", a.WorkMode),
-                ("$sal", a.Salary), ("$kr", string.Join("; ", a.KeyRequirements ?? [])), ("$at", at), ("$id", id));
+                ("$sal", a.Salary), ("$se", a.SalaryEstimate is > 0 ? a.SalaryEstimate : JobFields.SalaryEstimate(a.Salary)), ("$kr", string.Join("; ", a.KeyRequirements ?? [])), ("$at", at), ("$id", id));
         }
         changed += pending.Count;
         if (changed > 0) JobDb.MarkChanged(c, tx);
