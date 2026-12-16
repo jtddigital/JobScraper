@@ -27,8 +27,9 @@ depend on the page being open, and stopping JobScraper stops both. In the page y
   The search box above the table searches every column. Filtered columns are underlined, and filters and sorting are
   remembered. Every change re-reads all the column filters, so clearing them by hand is the same as *Reset filters*, and
   the line under the table says in words what's filtering ("Filtering: title match High/Medium · posted ≤ 7 days"). The table, the export and the automations all use the same conditions, matched the same way.
-* **Save views.** *Save view…* next to the search box names the table's filters and sorting (all its columns); pick a saved view from the
-  list to get it back, or use it in the export and as the starting point of an automation.
+* **Save views.** *Save as…* next to the search box names the table's filters and sorting (all its columns); pick a saved view from the
+  list to get it back. Change a filter or the sorting while a view is picked and it shows as *(changed)*: *Save view*
+  keeps the changes in that view, *Save as…* makes a new one. Views are also used in the export and by automations.
 * **Export to Excel.** *Export* in the header downloads a CSV of the table as it is now (all its filters and sort, every
   matching job, not just the page), a saved view, all jobs, or conditions you set in the dialog. Choose all columns, the
   table's, or pick them. The file opens cleanly in Excel (UTF-8, and text that looks like a formula stays text), and its
@@ -88,7 +89,9 @@ it sends. The same job can be sent by several automations. Each automation has:
 * **Only when:** the same conditions as the table: title, company and location "has any of" and "but none of"
   (alternatives separated by commas, every word of one alternative must appear), posted within so many days (optionally
   including jobs with no date), shortlist, and AI fit minimums (such jobs are sent once they're analyzed, which isn't
-  automatic). *Load its conditions* copies them from a saved view. A preview shows how many jobs from the last 7 days
+  automatic). Or choose *Follow a saved view*: the automation uses the view's filters (title matches included) and
+  follows it, so saving the view in the table changes the automation too (it then sends jobs found from that moment
+  on). Deleting the view leaves the automation with the view's last filters as its own. A preview shows how many jobs from the last 7 days
   they would have sent, with examples.
 * **Start:** only jobs found after you turn it on (or change its conditions) are sent. You can move the start earlier
   to also send jobs found before.

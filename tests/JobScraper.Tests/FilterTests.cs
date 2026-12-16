@@ -140,4 +140,14 @@ public class TextAndSalaryTests
         Assert.StartsWith("(CASE status", JobSql.OrderBy("status:desc,title:asc", null));
         Assert.Contains("title COLLATE NOCASE ASC", JobSql.OrderBy("status:desc,title:asc", null));
     }
+
+    [Fact]
+    public void SameFiltersCompareEqual()
+    {
+        var a = new JobFilter { Matches = ["Medium", "High"], Title = " IT " };
+        var b = new JobFilter { Matches = ["High", "Medium"], Title = "IT" };
+        Assert.True(a.SameAs(b));
+        Assert.False(a.SameAs(b with { Location = "remote" }));
+        Assert.False(a.SameAs(null));
+    }
 }

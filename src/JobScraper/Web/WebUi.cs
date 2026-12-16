@@ -259,7 +259,17 @@ public static class WebUi
             }
         });
         api.MapGet("/automations/{id:long}/history", (JobNotifier notifier, long id) => Results.Ok(notifier.History(id)));
-        api.MapPost("/automations/preview", (JobNotifier notifier, JobAutomation req) => Results.Ok(notifier.Preview(req, 7)));
+        api.MapPost("/automations/preview", (JobNotifier notifier, AutomationStore store, JobAutomation req) =>
+        {
+            try
+            {
+                return Results.Ok(notifier.Preview(store.Resolve(req), 7));
+            }
+            catch (SettingsException ex)
+            {
+                return Results.BadRequest(new { error = ex.Message });
+            }
+        });
         api.MapPost("/automations/test", async (JobNotifier notifier, JobAutomation req, CancellationToken ct) =>
         {
             var (ok, message) = await notifier.SendTestAsync(req, ct);
