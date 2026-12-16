@@ -730,12 +730,27 @@ def cmd_posting(scratch):
         check(after["refused"] - before["refused"] == 4, f"the refusal was retried 3 times ({after['refused'] - before['refused']} requests)")
         check(after["analyses"] == before["analyses"], "Claude was not asked to analyze a posting it couldn't read")
 
-        # The site answers again: the posting is read and analyzed.
+        # The site answers again: the Analyze dialog gets the description as Markdown, the posting's own words.
         http("/block-postings?on=0", base=FAKE)
+        before = http("/received", base=FAKE)[1]["calls"]
+        st, desc = http("/api/posting?" + urllib.parse.urlencode({"key": keys[0]}))
+        md = (desc or {}).get("markdown") or ""
+        check(st == 200 and md.startswith("FETCHED POSTING") and "**validation lead**" in md and "## Responsibilities" in md
+              and "- Lead **GxP** validation" in md and "$150,000 - $170,000 per year." in md,
+              f"the description comes as Markdown with the posting's own words: {md[:80]!r}")
+        check(not any(w in md for w in ("Sign in", "cookies", "Similar jobs", "Acme Careers", "(c) Acme")), "no page furniture in it")
+        st, desc2 = http("/api/posting?" + urllib.parse.urlencode({"key": keys[0]}))
+        mid = http("/received", base=FAKE)[1]["calls"]
+        check(desc2.get("markdown") == md and mid["postings"] == before["postings"] + 1, "opened again, the saved copy is used (no new request to the site)")
+        http("/api/posting?" + urllib.parse.urlencode({"key": keys[0], "refresh": "true"}))
+        check(http("/received", base=FAKE)[1]["calls"]["postings"] == mid["postings"] + 1, "Read it again from the site asks the site")
+        st, d = http("/api/job?key=" + urllib.request.quote(keys[0]))
+        check(d.get("Description") == md, "the description is kept with the job")
+        before = http("/received", base=FAKE)[1]["calls"]
         task, err = analyze(keys[0])
         got = http("/received", base=FAKE)[1]["calls"]
-        check(task and task["state"] == "done" and task["failed"] == 0 and (got["last_posting"] or "").startswith("FETCHED POSTING"),
-              f"read from the site when it answers ({got['last_posting']!r})")
+        check(task and task["state"] == "done" and task["failed"] == 0 and (got["last_posting"] or "").startswith("FETCHED POSTING")
+              and got["postings"] == before["postings"], f"the saved description is analyzed, without asking the site again ({got['last_posting']!r})")
 
         # A pasted description is used instead of the site (even while it's blocked).
         http("/block-postings?on=1", base=FAKE)
@@ -745,7 +760,8 @@ def cmd_posting(scratch):
         check(task and task["state"] == "done" and (got["last_posting"] or "").startswith("PASTED DESCRIPTION")
               and got["postings"] == before["postings"], f"a pasted description is analyzed without asking the site ({got['last_posting']!r})")
         st, d = http("/api/job?key=" + urllib.request.quote(keys[1]))
-        check(d.get("AnalyzedUtc"), "the job with the pasted description is analyzed")
+        check(d.get("AnalyzedUtc") and d.get("Description", "").startswith("PASTED DESCRIPTION") and d.get("DescriptionSource") == "pasted",
+              "the job with the pasted description is analyzed, and the pasted text is kept")
     finally:
         stop(p)
         stop(fakes)

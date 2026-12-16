@@ -267,6 +267,7 @@ public static class JobColumns
         ("Summary", "summary"), ("Seniority", "seniority"), ("WorkMode", "work_mode"), ("Salary", "salary"),
         ("SalaryEstimate", "salary_estimate"),
         ("KeyRequirements", "key_requirements"), ("AnalyzedUtc", "analyzed_utc"),
+        ("Description", "description"), ("DescriptionSource", "description_source"),
     ];
 
     public static string? SqlOf(string csv) =>

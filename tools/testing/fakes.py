@@ -103,8 +103,14 @@ class Handler(BaseHTTPRequestHandler):
                 self.end_headers()
                 return
             n = self.path.rsplit("/", 1)[1]
-            desc = f"FETCHED POSTING {n}. We are hiring a validation lead for GxP systems. " * 3
-            html = f'<html><head><script type="application/ld+json">{{"@type": "JobPosting", "title": "Job {n}", "description": "{desc}"}}</script></head><body>Job</body></html>'
+            # A posting as career sites publish it: HTML in the page's JobPosting data, inside a page full of furniture.
+            desc = (f"<p>FETCHED POSTING {n}. We are hiring a <strong>validation lead</strong> for GxP systems in Boston.</p>"
+                    "<h2>Responsibilities</h2><ul><li>Lead <b>GxP</b> validation</li><li>Own the Veeva Vault roadmap</li></ul>"
+                    "<h3>Pay</h3><p>$150,000&nbsp;-&nbsp;$170,000 per year.</p>")
+            data = json.dumps({"@type": "JobPosting", "title": f"Job {n}", "description": desc})
+            html = (f'<html><head><script type="application/ld+json">{data}</script></head><body>'
+                    '<header>Acme Careers <nav>Home | Sign in</nav></header><div class="cookie-banner">We use cookies</div>'
+                    f'<main><h1>Job {n}</h1>{desc}<div class="similar-jobs">Similar jobs: Lab Tech</div></main><footer>(c) Acme</footer></body></html>')
             return self.send(200, html.encode(), "text/html")
         if self.path.startswith("/drop"):
             ids = self.path.partition("ids=")[2]

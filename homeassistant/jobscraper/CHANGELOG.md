@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.0.5
+
+- Analyze this job reads the job description into the dialog, as Markdown: the posting's own words, with its headings,
+  lists, bold and links, and without the page around it (menus, cookie banners, "similar jobs"). It's in a collapsible
+  section where you can edit it or preview it; what's there is what gets analyzed.
+- The description is kept with the job, so analyzing it again doesn't read the site again ("Read it again from the site"
+  does). The job's details show it too.
+
 ## 1.0.4
 
 - The table's filter is rebuilt from the visible column filters on every change, so clearing them by hand is the same as

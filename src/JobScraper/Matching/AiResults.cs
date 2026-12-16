@@ -75,6 +75,24 @@ public sealed class AiResults(JobDb db)
             """, tx, ("$p", r.Profile), ("$k", r.Key), ("$m", r.Model), ("$r", JsonSerializer.Serialize(r.Result, Json)), ("$s", r.PostingSource),
             ("$prob", r.PostingProblem), ("$at", JobDb.Stamp(r.At)));
 
+    /// <summary>The job description saved for a job (Markdown), with where it came from and when.</summary>
+    public (string Markdown, string Source, string? SavedUtc)? GetDescription(string jobKey)
+    {
+        using var c = db.Open();
+        using var cmd = JobDb.Command(c, "SELECT description, description_source, description_utc FROM jobs WHERE job_key = $k AND description IS NOT NULL ORDER BY id LIMIT 1",
+            null, ("$k", jobKey));
+        using var r = cmd.ExecuteReader();
+        return r.Read() ? (r.GetString(0), JobDb.Str(r, 1) ?? "", JobDb.Str(r, 2)) : null;
+    }
+
+    /// <summary>Keeps a job's description (Markdown), so later analyses don't have to read the site again.</summary>
+    public void SaveDescription(string jobKey, string markdown, string source)
+    {
+        using var c = db.Open();
+        JobDb.Exec(c, "UPDATE jobs SET description = $d, description_source = $s, description_utc = $t WHERE job_key = $k", null,
+            ("$d", markdown), ("$s", source), ("$t", JobDb.Stamp(DateTime.UtcNow)), ("$k", jobKey));
+    }
+
     /// <summary>
     /// Writes every result of <paramref name="profile"/> into the jobs' AI columns. Jobs with results only from an earlier
     /// profile keep those until they're redone. Returns how many jobs changed.

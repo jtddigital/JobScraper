@@ -707,7 +707,9 @@ function renderDrawer() {
         ${reqs.length ? `<h3>Key requirements</h3><ul class="reqs">${reqs.map((r) => `<li>${esc(r)}</li>`).join("")}</ul>` : ""}
         <p class="muted">Analyzed ${esc(new Date(d.AnalyzedUtc).toLocaleString())}</p>`
       : `<p class="muted">Not analyzed yet. Star it and use “Analyze shortlist”, or analyze just this job.</p>`}
-    </div>`;
+    </div>
+    ${d.Description ? `<details class="section posting-box"><summary><h3>Job description</h3></summary>
+      <div class="md">${renderMarkdown(d.Description)}</div></details>` : ""}`;
 }
 
 $("#drawer").addEventListener("click", (e) => {
@@ -795,12 +797,22 @@ async function startAi(request) {
       <p class="estimate">${what} with <b>${esc(plan.model)}</b> (effort ${esc(plan.effort)}).</p>
       ${plan.lowUsd != null ? `<p>Estimated cost: <b>${money(plan.lowUsd, plan.highUsd)}</b> at list prices.</p>` : ""}${redo}`;
   }
-  // One job: its description can be pasted, for sites that block or rate-limit reading it.
-  const paste = request.kind === "analyze" && request.keys?.length === 1 ? `
-    <label class="field paste-field"><span>Job description <span class="muted">(optional)</span></span>
-      <textarea id="paste-posting" rows="7" spellcheck="false"
-        placeholder="Paste the posting here if JobScraper can't read it from the site (for example when the site limits requests). Left empty, it's read from the site."></textarea>
-    </label>` : "";
+  // One job: its description is read from the site (or the saved copy) into an editable Markdown field; what's in the
+  // field is what gets analyzed. Paste it yourself when the site won't give it.
+  const single = request.kind === "analyze" && request.keys?.length === 1;
+  const paste = single ? `
+    <details class="posting-box" id="posting-box">
+      <summary><b>Job description</b> <span class="muted small" id="posting-state">reading it from the site…</span></summary>
+      <div class="seg posting-tabs" role="group" aria-label="Job description">
+        <button type="button" data-act="posting-mode" data-mode="edit" aria-pressed="true">Edit</button>
+        <button type="button" data-act="posting-mode" data-mode="preview" aria-pressed="false">Preview</button>
+      </div>
+      <textarea id="paste-posting" rows="12" spellcheck="false"
+        placeholder="Paste the posting here if JobScraper can't read it from the site. Markdown is fine: # headings, - lists, **bold**."></textarea>
+      <div id="posting-preview" class="md" hidden></div>
+      <p class="muted small">This is the posting's own text, only turned into Markdown; what's here is what gets analyzed.
+        <button type="button" class="link inline" data-act="posting-refresh">Read it again from the site</button></p>
+    </details>` : "";
   openModal(`
     <h2 id="modal-title">${title}</h2>
     ${body}
@@ -810,13 +822,99 @@ async function startAi(request) {
       <button type="button" class="btn" data-act="close">Cancel</button>
       <button type="button" class="btn primary" data-act="run">Run</button>
     </div>`);
+  if (single) {
+    state.postingKey = request.keys[0];
+    loadPosting(request.keys[0]);
+  }
+}
+
+// The Analyze dialog's job description: the saved copy, or read from the site (refresh), as Markdown.
+let postingSeq = 0;
+async function loadPosting(key, refresh = false) {
+  const seq = ++postingSeq;
+  const box = $("#posting-box"), stateEl = $("#posting-state"), field = $("#paste-posting");
+  if (!box) return;
+  stateEl.textContent = "reading it from the site…";
+  stateEl.classList.remove("error");
+  let r;
+  try {
+    r = await api("api/posting?" + new URLSearchParams({ key, refresh: String(refresh) }));
+  } catch (e) {
+    r = { markdown: null, problem: e.message };
+  }
+  if (seq !== postingSeq || !$("#posting-box")) return;
+  if (r.markdown) {
+    // Don't overwrite what you've typed or edited meanwhile.
+    if (!field.value.trim() || field.dataset.loaded === field.value) {
+      field.value = r.markdown;
+      field.dataset.loaded = r.markdown;
+    }
+    const from = r.source === "pasted" ? `your edited copy, saved ${ago(r.savedUtc)}` : r.savedUtc ? `read from the site ${ago(r.savedUtc)}, saved` : "read from the site just now";
+    stateEl.textContent = `${from} · ${fmt(r.markdown.length)} characters${r.problem ? ` · ${r.problem}` : ""}`;
+    if (!$("#posting-preview").hidden) $("#posting-preview").innerHTML = renderMarkdown(field.value);
+  } else {
+    stateEl.textContent = `couldn't read it: ${r.problem ?? "no text found"}. Paste it below.`;
+    stateEl.classList.add("error");
+    box.open = true;
+    field.focus();
+  }
+}
+
+// A small, safe Markdown renderer (everything is escaped first): headings, lists, bold, italics, code, links, quotes, rules, tables.
+function renderMarkdown(md) {
+  const inline = (s) => esc(s)
+    .replace(/`([^`]+)`/g, "<code>$1</code>")
+    .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
+    .replace(/(^|[^*])\*([^*\s][^*]*?)\*(?!\*)/g, "$1<em>$2</em>")
+    .replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+|mailto:[^\s)]+)\)/g, (m, text, url) => `<a href="${url}" target="_blank" rel="noopener noreferrer">${text}</a>`);
+  const lines = String(md ?? "").replace(/\r\n/g, "\n").split("\n");
+  const out = [];
+  let para = [], list = null, code = null;
+  const flushPara = () => { if (para.length) out.push(`<p>${para.map(inline).join("<br>")}</p>`); para = []; };
+  const closeLists = () => { while (list?.length) out.push(`</${list.pop()}>`); list = null; };
+  for (const raw of lines) {
+    if (code !== null) {
+      if (raw.startsWith("```")) { out.push(`<pre><code>${esc(code.join("\n"))}</code></pre>`); code = null; } else code.push(raw);
+      continue;
+    }
+    if (raw.startsWith("```")) { flushPara(); closeLists(); code = []; continue; }
+    const item = raw.match(/^( *)(- |\* |\d+\. )(.*)$/);
+    if (item) {
+      flushPara();
+      const depth = Math.floor(item[1].length / 2), tag = /\d/.test(item[2]) ? "ol" : "ul";
+      list ??= [];
+      while (list.length > depth + 1) out.push(`</${list.pop()}>`);
+      while (list.length < depth + 1) { out.push(`<${tag}>`); list.push(tag); }
+      out.push(`<li>${inline(item[3])}</li>`);
+      continue;
+    }
+    if (!raw.trim()) { flushPara(); closeLists(); continue; }
+    closeLists();
+    const h = raw.match(/^(#{1,6}) (.*)$/);
+    if (h) { flushPara(); out.push(`<h${h[1].length + 2 > 6 ? 6 : h[1].length + 2}>${inline(h[2])}</h${h[1].length + 2 > 6 ? 6 : h[1].length + 2}>`); continue; }
+    if (/^---+$/.test(raw.trim())) { flushPara(); out.push("<hr>"); continue; }
+    if (raw.startsWith(">")) { flushPara(); out.push(`<blockquote>${inline(raw.replace(/^> ?/, ""))}</blockquote>`); continue; }
+    if (/^\|.*\|$/.test(raw.trim())) {
+      flushPara();
+      if (/^\|( *-+ *\|)+$/.test(raw.trim())) continue;
+      out.push(`<div class="md-row">${raw.trim().slice(1, -1).split("|").map((c) => `<span>${inline(c.trim())}</span>`).join("")}</div>`);
+      continue;
+    }
+    para.push(raw);
+  }
+  if (code !== null) out.push(`<pre><code>${esc(code.join("\n"))}</code></pre>`);
+  flushPara();
+  closeLists();
+  return out.join("");
 }
 
 async function runAi() {
   const scope = $("#modal input[name=scope]:checked")?.value;
   if (scope) state.pendingRun = { ...state.pendingRun, onlyNew: scope === "new" };
-  const pasted = $("#paste-posting")?.value.trim();
-  state.pendingRun = { ...state.pendingRun, postingText: pasted || null };
+  // Only a description you typed or changed is sent; unchanged, the copy just read from the site (and saved) is used.
+  const field = $("#paste-posting");
+  const pasted = field && field.value.trim() && field.value !== field.dataset.loaded ? field.value.trim() : null;
+  state.pendingRun = { ...state.pendingRun, postingText: pasted };
   try {
     state.task = await api("api/ai/run", state.pendingRun);
   } catch (e) {
@@ -897,6 +995,19 @@ $("#modal").addEventListener("click", async (e) => {
   if (act === "v-restore") restoreVersion(el.dataset.kind, el.dataset.id);
   if (act === "v-restore-confirm") restoreVersion(el.dataset.kind, el.dataset.id, true);
   if (act === "run") runAi();
+  if (act === "posting-refresh") {
+    const field = $("#paste-posting");
+    field.value = "";
+    field.dataset.loaded = "";
+    loadPosting(state.postingKey, true);
+  }
+  if (act === "posting-mode") {
+    const preview = el.dataset.mode === "preview";
+    $$(".posting-tabs button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.mode === el.dataset.mode)));
+    $("#paste-posting").hidden = preview;
+    $("#posting-preview").hidden = !preview;
+    if (preview) $("#posting-preview").innerHTML = renderMarkdown($("#paste-posting").value) || `<p class="muted">Nothing yet.</p>`;
+  }
   if (act === "view-save-confirm") saveView();
   if (act === "view-delete-confirm") deleteView(Number(el.dataset.id));
   if (act === "key-remove-confirm") { closeModal(); settingsCall("api/settings/api-key/remove", {}, "Saved key removed."); }

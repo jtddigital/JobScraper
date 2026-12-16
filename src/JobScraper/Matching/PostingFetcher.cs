@@ -186,7 +186,7 @@ public sealed partial class PostingFetcher(IHttpClientFactory httpFactory)
     private static string? MainText(string body)
     {
         using var doc = Parser.ParseDocument(body);
-        foreach (var junk in doc.QuerySelectorAll("nav, header, footer, aside, form, button, [role=navigation], [aria-hidden=true]").ToList())
+        foreach (var junk in doc.QuerySelectorAll(PostingMarkdown.Furniture).ToList())
             junk.Remove();
         var main = doc.QuerySelector("main, article, [role=main], #content, .content") ?? doc.Body;
         return main is null ? null : ElementText(main);
@@ -208,54 +208,19 @@ public sealed partial class PostingFetcher(IHttpClientFactory httpFactory)
         }
     }
 
-    /// <summary>Turns a value that may be HTML (or entity-encoded HTML, as Greenhouse sends) into readable text.</summary>
+    /// <summary>
+    /// A value that may be HTML (or entity-encoded HTML, as Greenhouse sends) as Markdown (see <see cref="PostingMarkdown"/>):
+    /// the posting's own words, with its headings, lists and emphasis kept.
+    /// </summary>
     public static string ToText(string value)
     {
         if (value.Contains("&lt;")) value = WebUtility.HtmlDecode(value);
-        if (!LooksLikeHtml().IsMatch(value)) return Tidy(WebUtility.HtmlDecode(value));
+        if (!LooksLikeHtml().IsMatch(value)) return PostingMarkdown.FromText(WebUtility.HtmlDecode(value));
         using var doc = Parser.ParseDocument($"<body>{value}</body>");
-        return doc.Body is null ? Tidy(value) : ElementText(doc.Body);
+        return doc.Body is null ? PostingMarkdown.FromText(value) : ElementText(doc.Body);
     }
 
-    private static readonly HashSet<string> BlockTags =
-    [
-        "P", "DIV", "UL", "OL", "BR", "H1", "H2", "H3", "H4", "H5", "H6", "TR", "TABLE", "SECTION", "ARTICLE",
-        "BLOCKQUOTE", "PRE", "DD", "DT", "DL", "HR",
-    ];
-
-    private static string ElementText(IElement root)
-    {
-        foreach (var junk in root.QuerySelectorAll("script, style, noscript, svg, template, iframe").ToList()) junk.Remove();
-        var sb = new StringBuilder();
-        Walk(root, sb);
-        return Tidy(sb.ToString());
-    }
-
-    private static void Walk(INode node, StringBuilder sb)
-    {
-        foreach (var child in node.ChildNodes)
-        {
-            switch (child)
-            {
-                case IText text:
-                    sb.Append(text.Data);
-                    break;
-                case IElement el:
-                    if (el.TagName == "LI") sb.Append("\n- ");
-                    else if (BlockTags.Contains(el.TagName)) sb.Append('\n');
-                    Walk(el, sb);
-                    if (BlockTags.Contains(el.TagName)) sb.Append('\n');
-                    break;
-            }
-        }
-    }
-
-    private static string Tidy(string s)
-    {
-        s = HorizontalSpace().Replace(s, " ");
-        s = SpaceAroundNewline().Replace(s, "\n");
-        return ManyNewlines().Replace(s, "\n\n").Trim();
-    }
+    private static string ElementText(IElement root) => PostingMarkdown.FromElement(root);
 
     [GeneratedRegex(@"<[a-zA-Z][^>]*>")]
     private static partial Regex LooksLikeHtml();
@@ -263,9 +228,4 @@ public sealed partial class PostingFetcher(IHttpClientFactory httpFactory)
     [GeneratedRegex(@"[ \t \f\v]+")]
     private static partial Regex HorizontalSpace();
 
-    [GeneratedRegex(@" ?\r?\n ?")]
-    private static partial Regex SpaceAroundNewline();
-
-    [GeneratedRegex(@"\n{3,}")]
-    private static partial Regex ManyNewlines();
 }

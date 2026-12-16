@@ -198,6 +198,13 @@ public static class WebUi
         });
 
         // What a run would do and cost; nothing is sent.
+        // A job's description as Markdown for the Analyze dialog (saved, or read from the site); no AI calls.
+        api.MapGet("/posting", async (AiRunner runner, string key, bool? refresh, CancellationToken ct) =>
+        {
+            var (p, savedUtc) = await runner.DescriptionAsync(key, refresh == true, ct);
+            return Results.Ok(new { markdown = p.Text, source = p.Source, problem = p.Problem, rateLimited = p.RateLimited, savedUtc });
+        });
+
         api.MapPost("/ai/plan", (AiRunner runner, AiRequest req) => Plan(runner, req, (_, summary) => Results.Ok(summary), alternatives: true));
 
         api.MapPost("/ai/run", (AiRunner runner, AiTaskManager tasks, AutoScreener screener, AiRequest req) => Plan(runner, req, (plan, summary) =>
