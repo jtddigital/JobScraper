@@ -247,11 +247,16 @@ public sealed partial class ProfileFiles
 
         try
         {
+            Directory.CreateDirectory(Path.GetDirectoryName(target)!); // e.g. a new /data/ai in the Home Assistant app
             WriteAtomically(target, bytes);
+        }
+        catch (IOException ex) when (InUse(ex))
+        {
+            throw new ProfileException($"Couldn't save {Path.GetFileName(target)}: it's open in another program (Word?). Close it and try again.");
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            throw new ProfileException($"Couldn't save {Path.GetFileName(target)}: it's open in another program (Word?) or read-only. Close it and try again.");
+            throw new ProfileException($"Couldn't save {Path.GetFileName(target)}: {ex.Message}");
         }
         AddVersion(kind, bytes, versionName, source, DateTime.UtcNow, restoredFrom);
         foreach (var other in existing.Where(p => !p.Equals(target, StringComparison.OrdinalIgnoreCase)))
@@ -268,11 +273,18 @@ public sealed partial class ProfileFiles
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             var name = Path.GetFileName(path);
+            var why = ex is IOException io && InUse(io) ? "it's open in another program" : ex.Message.TrimEnd('.');
             throw new ProfileException(done is null
-                ? $"Couldn't remove {name}: it's open in another program. Close it and try again."
-                : $"{done}, but couldn't remove {name}: it's open in another program, so it's still used instead. Close it and try again.");
+                ? $"Couldn't remove {name}: {why}. Close it and try again."
+                : $"{done}, but couldn't remove {name} ({why}), so it's still used instead. Close it and try again.");
         }
     }
+
+    /// <summary>
+    /// The file is locked by another program (Windows sharing or lock violation). Other errors (a missing folder, no
+    /// permission, a full disk) are reported as they are, not as "in use".
+    /// </summary>
+    private static bool InUse(IOException ex) => (ex.HResult & 0xFFFF) is 32 or 33;
 
     /// <summary>Where a file of this type goes: the configured path plus the extension, or the configured file itself.</summary>
     private static string Target(string configured, string ext)
