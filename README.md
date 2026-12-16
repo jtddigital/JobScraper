@@ -1,7 +1,8 @@
 # JobScraper
 
-A .NET 10 background service that polls career sites on a schedule and appends every newly-seen job to a CSV
-(`output/jobs.csv`). Sites are defined by **JSON templates**, so adding a site is usually a 1-line file, not code.
+A .NET 10 background service that polls career sites on a schedule and records every newly-seen job in a SQLite
+database (`output/jobscraper.db`), with a web UI to filter, star, export and analyze them, and automations that send
+new jobs to your phone. Sites are defined by **JSON templates**, so adding a site is usually a 1-line file, not code.
 
 ## Web UI
 
@@ -21,7 +22,13 @@ depend on the page being open, and stopping JobScraper stops both. In the page y
   * AI fit (analyzed, not analyzed, resume or context fit of 70+).
 
   The search box above the table searches every column. Filtered columns are underlined, and filters and sorting are
-  remembered.
+  remembered. The table, the export and the automations all use the same conditions, matched the same way.
+* **Save views.** *Save view…* next to the search box names the table's filters and sort; pick a saved view from the
+  list to get it back, or use it in the export and as the starting point of an automation.
+* **Export to Excel.** *Export* in the header downloads a CSV of the table as it is now (all its filters and sort, every
+  matching job, not just the page), a saved view, all jobs, or conditions you set in the dialog. Choose all columns, the
+  table's, or pick them. The file opens cleanly in Excel (UTF-8, and text that looks like a formula stays text), and its
+  name says what's in it, e.g. `JobScraper - IT High+Medium - 2026-12-15 1430.csv`.
 * **See that the scraper is working.** The *Scraper* pill in the header shows whether it is checking sites right now
   or when the next check is due. Click it for the schedule and how many checks, new jobs and failures there have been
   since it started. When the scraper records new jobs while you're looking, a "*N new jobs found · Refresh*" button
@@ -29,8 +36,7 @@ depend on the page being open, and stopping JobScraper stops both. In the page y
 * **See which jobs are gone.** Jobs no longer on their site stay in the list, dimmed and struck through, with a red
   "No longer posted" badge saying when that was noticed. The selector next to the search box shows all jobs, only
   those still posted, or only those gone. Notifications are never sent for jobs that are gone.
-* **Star jobs** to put them on your shortlist. Stars are saved straight into the `ShortList` column, so there is no need
-  to edit the CSV in Excel (which mangles long job ids and formula-like titles).
+* **Star jobs** to put them on your shortlist (the `ShortList` column).
 * **Click a job** for its details: the posting link, the title-match reason, and the AI analysis (resume and context
   fit with rationale, summary, seniority, work mode, salary, key requirements).
 * **Keep your resume and context current** under *Resume & context* in the header:
@@ -50,54 +56,55 @@ depend on the page being open, and stopping JobScraper stops both. In the page y
 
 The UI has no login, so it only serves this machine: it listens on localhost and refuses requests that don't come from
 the page itself or that name another host. Change the address with `Ui:Url` in `appsettings.json`, or set
-`"Enabled": false` to run the scraper without it. The page can read `jobs.csv` while it is open in Excel, but stars and
-AI results can't be saved until Excel closes the file.
+`"Enabled": false` to run the scraper without it.
 
 ## Automation: screening and notifications
 
-Both are set in the web UI under *Automation* and run inside JobScraper, whether or not the page is open. The settings
-are kept in `src/JobScraper/output/settings.json` (git-ignored, because webhook addresses and tokens are secrets).
+Both are set in the web UI under *Automation* and run inside JobScraper, whether or not the page is open. They're kept in
+the database.
 
 **Screen new titles automatically.** About a minute after the scraper records new jobs, one run rates every title that
 has never been screened, with Claude Haiku, as *Screen new titles* does. A burst of sites shares one run. It only does
 titles never screened: after you change your resume or context it doesn't redo the rest (*Screen new titles* offers
-that). Cost is about $0.03 per 1,000 titles. Two limits keep it in check:
+that). Cost is about $0.03 per 1,000 titles. It's one switch for everything, and two limits keep it in check:
 * `Ai:AutoScreenDailyLimitUsd` (default $0.50) pauses it for the rest of the day.
 * `Ai:AutoScreenMaxTitles` (default 2,000) caps one run.
 
 It waits while a run you started from the page is going. If its first request fails (for example, a lapsed
 `ant auth login`), it waits 30 minutes before trying again, and the *Automation* panel says why.
 
-**Send notifications.** JobScraper tells your phone about new jobs through Home Assistant, ntfy, Pushcut, Pushover,
-IFTTT or any webhook (*Service* in the panel; *Show me how* has the steps for each). You choose which jobs:
-* every new job, as soon as it's found; or
-* new jobs whose title match is, say, High or Medium. These are sent once the title is screened, so turn on automatic
-  screening too, or they wait until you click *Screen new titles*.
+**Automations: send notifications.** Add as many named automations as you like (*Add automation*); duplicate, delete
+or turn each on and off from the list. Each one tells your phone about new jobs through Home Assistant, ntfy, Pushcut,
+Pushover, IFTTT or any webhook (*Service*; *Show me how* has the steps for each), and its name is in every notification
+it sends. The same job can be sent by several automations. Each automation has:
+* **Which jobs:** every new job, as soon as it's found; or new jobs whose title match is, say, High or Medium. These are
+  sent once the title is screened, so turn on automatic screening too, or they wait until you click *Screen new titles*.
+* **Only when:** the same conditions as the table: title, company and location "has any of" and "but none of"
+  (alternatives separated by commas, every word of one alternative must appear), posted within so many days (optionally
+  including jobs with no date), shortlist, and AI fit minimums (such jobs are sent once they're analyzed, which isn't
+  automatic). *Load its conditions* copies them from a saved view. A preview shows how many jobs from the last 7 days
+  they would have sent, with examples.
+* **Start:** only jobs found after you turn it on (or change its conditions) are sent. You can move the start earlier
+  to also send jobs found before.
+* **Send:** one notification per job (more than 10 at once arrive as one summary) or one summary per batch.
+* **Send a test**, and its history of sent jobs.
 
-You can also narrow them by any column, and every condition you set must hold:
-* **Title, company, location:** "has any of" and "but none of". Separate alternatives with commas (`remote, boston`
-  matches either); every word of one alternative must appear.
-* **Posted:** within so many days, optionally including jobs with no posting date.
-* **Shortlist:** starred or not.
-* **AI fit:** a minimum resume or context fit. Such jobs are sent once they're analyzed, which isn't automatic.
+Jobs that are no longer posted are never sent. Each automation sends a job once, recorded in the database, so a restart
+doesn't repeat any. If the service can't be reached, JobScraper tries again after 1, 5, 15 and then every 60 minutes.
 
-The panel previews how many jobs from the last 7 days the conditions would have sent, with examples.
-
-Only jobs found after you turn notifications on (or change which jobs they cover) are sent. Each job is sent once,
-recorded in `output/notifications.jsonl`, so a restart doesn't repeat any. If the service can't be reached, JobScraper
-tries again after 1, 5, 15 and then every 60 minutes. Choose one notification per job (more than 10 at once arrive as
-one summary) or one summary per batch.
-
-Each service gets the request it expects, and tapping a notification opens the posting:
+Each service gets the request it expects; the automation's name is the notification's title, and tapping it opens the
+posting:
 
 | Service | What to enter | What JobScraper sends |
 |---|---|---|
 | Home Assistant | the URL of an automation's Webhook trigger | the JSON below |
-| ntfy | the topic URL, e.g. `https://ntfy.sh/your-secret-topic`; an access token for protected topics | JSON to the server root: `topic`, `title`, `message`, `click` |
-| Pushcut (iPhone) | the webhook URL of a Pushcut notification | `title`, `text`, `defaultAction.url` |
-| Pushover | your user key and an application's API token | `title`, `message`, `url` to the Pushover API |
-| IFTTT | `https://maker.ifttt.com/trigger/EVENT/with/key/KEY` | `value1` (title), `value2` (message), `value3` (link) |
+| ntfy | the topic URL, e.g. `https://ntfy.sh/your-secret-topic`; an access token for protected topics | JSON to the server root: `topic`, `title` (the automation's name), `message` (the job line, then company, location and reason), `click` |
+| Pushcut (iPhone) | the webhook URL of a Pushcut notification | `title` (name), `text` (job line and details), `defaultAction.url` |
+| Pushover | your user key and an application's API token | `title` (name), `message` (job line and details), `url` to the Pushover API |
+| IFTTT | `https://maker.ifttt.com/trigger/EVENT/with/key/KEY` | `value1` (the automation's name), `value2` (the job line and details), `value3` (link) |
 | Other webhook | any URL | the JSON below |
+
+The job line is e.g. `High match: Senior IT Architect, Veeva Domain`, or `5 new job matches` for a summary.
 
 Setting up Home Assistant:
 1. In Home Assistant, go to *Settings › Automations & scenes* and create an automation.
@@ -118,48 +125,72 @@ Setting up Home Assistant:
    actions:
      - action: notify.mobile_app_YOUR_PHONE
        data:
-         title: "{{ trigger.json.title }}"
-         message: "{{ trigger.json.message }}"
+         title: "{{ trigger.json.automation }}"
+         message: "{{ trigger.json.title }}\n{{ trigger.json.message }}"
          data:
            url: "{{ trigger.json.url }}"           # iOS: tapping opens the posting
            clickAction: "{{ trigger.json.url }}"   # Android
    ```
 
 Home Assistant answers every webhook call with OK, even when no automation uses that ID. So after *Send a test*, check
-the automation's trace or your phone.
+the automation's trace or your phone. One Home Assistant automation can serve all your JobScraper automations, since
+each notification carries its automation's name. (A Home Assistant automation written for earlier versions, with
+`title: "{{ trigger.json.title }}"`, keeps working: `title`, `message` and `url` are unchanged.)
 
 The JSON that Home Assistant and other webhooks receive:
 
 | Field | |
 |---|---|
 | `event` | `new_job`, `new_jobs` (a summary) or `test` |
-| `title` | e.g. `High match: Senior IT Architect, Veeva Domain`, or `5 new job matches` |
+| `automation`, `automationId` | the automation's name and id |
+| `title` | the job line, e.g. `High match: Senior IT Architect, Veeva Domain`, or `5 new job matches` |
 | `message` | company and location, plus the title-match reason; for a summary, the jobs in brief |
 | `url` | the posting (for a summary, the best match's) |
 | `count` | how many jobs |
 | `job`, `jobs` | the best match and all of them: `title`, `company`, `location`, `url`, `titleMatch`, `titleReason`, `site`, `daysSincePosted`, `firstSeenUtc` |
 
-## The CSV
+## The database and the CSV
 
-`FirstSeenUtc, Site, JobId, Title, Company, Location, Department, Url, DaysSincePosted, RemovedUtc`, then `ShortList` (yours to
-edit) and the AI columns filled by the AI commands (see [AI](#ai-screen-titles-and-analyze-your-short-list)).
+Everything lives in one SQLite file, `src/JobScraper/output/jobscraper.db` (`Scraper:Database`): every job, your stars,
+the AI results, the automations and what they sent, saved views, and when each site is next due (so a restart doesn't
+poll every site at once). The web UI and the command-line tools can use it at the same time.
+
+A job's columns: `FirstSeenUtc, Site, JobId, Title, Company, Location, Department, Url, DaysSincePosted, RemovedUtc`,
+then `ShortList` and the AI columns filled by the AI runs (see [AI](#ai-screen-titles-and-analyze-your-short-list)).
 
 `DaysSincePosted` is the job's age when the scraper recorded it (as of `FirstSeenUtc`), so `FirstSeenUtc - DaysSincePosted`
 is the posting date. `30+` means the site only said "30+ days ago" (rows recorded before exact-date lookups existed).
-Empty means the site publishes no posting date (e.g. Novo Nordisk). A CSV from an older version, with a `Posted` column,
-is converted on startup, and missing columns are added; the original is kept as `jobs.before-upgrade-<time>.csv`.
+Empty means the site publishes no posting date (e.g. Novo Nordisk).
 
 `RemovedUtc` is when the scraper noticed the job was gone from its site; blank while it's still posted. Removed jobs
-stay in the CSV, and if one comes back the column is cleared. To avoid false alarms, a job is marked only after it's
+stay in the list, and if one comes back the mark is cleared. To avoid false alarms, a job is marked only after it's
 missing from two complete scrapes of its site in a row. Nothing is marked from a scrape that failed, found nothing, or
 stopped at the template's page limit. If more than half of a site's jobs vanish at once (usually a site or template
 problem), that has to be seen three times first. Jobs are compared with everything the site lists, before the template's
 `filters`, so changing a filter doesn't mark jobs removed.
 
-**The CSV is now an export.** Jobs live in the database (`output/jobscraper.db`); `output/jobs.csv` is rewritten from it
-every 10 minutes when something changed (turn that off in the *Export* dialog). **Changes you make to the CSV in Excel no
-longer flow back**: star jobs in the web UI instead. Columns you had added by hand before the database are kept and
-exported. Use *Export* in the web UI (or `JobScraper export --view "name"`) for any other set of jobs or columns.
+**`output/jobs.csv` is an export.** Every 10 minutes, when jobs or AI results changed, JobScraper rewrites it with every
+job and all columns (turn that off in the *Export* dialog). If Excel has the file open, it tries again 10 minutes later.
+**Changes you make to the CSV in Excel are not read back**: star jobs in the web UI instead. Use *Export* (or the
+`export` command below) for any other set of jobs or columns.
+
+**Upgrading from the CSV version.** On the first start with the database, JobScraper imports `output/jobs.csv` (columns
+you had added by hand in Excel are kept and exported with the rest), the AI results in `output/ai/*.jsonl`, the
+notification settings in `output/settings.json` (they become the automation "Home Assistant") and the list of jobs
+already sent (`output/notifications.jsonl`), so nothing is sent again. Those files are only read: once you're happy with
+the database you can delete `settings.json`, `notifications.jsonl`, `ai/*.jsonl` and `jobs.csv.lock`.
+
+**Backups:** copy `jobscraper.db` while JobScraper is stopped (or keep the `jobs.csv` export). While it runs, the
+database also has `jobscraper.db-wal` and `-shm` files next to it; they belong to it.
+
+**Export from the command line:**
+
+```powershell
+dotnet run --project src/JobScraper --no-build -- export --view "IT High+Medium"
+```
+
+`--all` instead of `--view` exports every job; `--columns table` gives the table's columns instead of all; `--out
+file.csv` chooses the file (by default `output/exports/`, named after the view).
 
 ## Adding a site
 
@@ -190,7 +221,7 @@ e.g. `sites/pharma/`):
 Many big-company career sites are a branded front end over one of these. Check the job links: Lilly's and Roche's Phenom
 sites, for example, link to Workday postings, and the Workday preset is the simpler way in.
 
-Add `"company": "Acme"` to fill the CSV's Company column.
+Add `"company": "Acme"` to fill the Company column.
 
 Any part of a preset can be overridden in the site file (it is deep-merged over the preset), e.g.
 `"intervalMinutes": 180`, `"pagination": { "maxPages": 60 }`, or `"filters"` (see `sites/bosch.json`, `sites/nvidia.json`).
@@ -221,7 +252,7 @@ dotnet run --project src/JobScraper -- test "Acme"
 ```powershell
 dotnet run --project src/JobScraper -- test path\to\draft.json
 ```
-These print the first jobs extracted and warn about fields that came back empty. Nothing is written to the CSV.
+These print the first jobs extracted and warn about fields that came back empty. Nothing is recorded.
 Pass a folder to test every site in it in parallel, one summary line per site:
 
 ```powershell
@@ -236,7 +267,7 @@ sites are picked up without a restart; a broken file is logged and skipped.
 ```jsonc
 {
   "name": "Acme",                       // required, unique; part of the dedupe key
-  "company": "Acme",                    // CSV Company column unless fields.company is mapped
+  "company": "Acme",                    // the Company column unless fields.company is mapped
   "enabled": true,
   "intervalMinutes": 60,                // defaults to Scraper:DefaultIntervalMinutes
   "type": "json",                       // "json" (APIs) or "html" (CSS selectors)
@@ -293,7 +324,7 @@ each part stays shallow.
 
 Paging stops on an empty page, a page with nothing new (so a site that ignores the page parameter isn't looped), on reaching `total`, or at `maxPages`.
 
-`fields` needs `title` and at least one of `id` or `url`. Jobs are deduped on site + id (or url), across restarts, using the CSV itself.
+`fields` needs `title` and at least one of `id` or `url`. Jobs are deduped on site + id (or url), across restarts, using the database.
 
 ## AI: screen titles and analyze your short list
 
@@ -315,8 +346,7 @@ the scraper keeps running meanwhile.
    `--dry-run` prints how many distinct titles would be sent and a rough cost; run again without it to do it.
    Narrow it with `--site "Pfizer"`, `--days 3` (jobs first seen in the last 3 days) or `--limit 500`. After you change
    your resume or context, `--only-new` screens only titles that have no TitleMatch yet instead of redoing them all.
-4. **Mark your short list:** star jobs in the [web UI](#web-ui), or put anything (e.g. `x`) in the `ShortList` column
-   and save and close the file.
+4. **Mark your short list:** star jobs in the [web UI](#web-ui).
 5. **Analyze** the short list. For each marked job the full posting is fetched and Claude fills `ResumeFit` (0-100),
    `ResumeRelevance` (e.g. "It's an IT job"), `ResumeRationale`, `ContextFit` / `ContextRelevance` / `ContextRationale`
    (when there is a context file), `Summary`, `Seniority`, `WorkMode`, `Salary`, `KeyRequirements` and `AnalyzedUtc`:
@@ -326,8 +356,8 @@ the scraper keeps running meanwhile.
 
 Notes:
 * `--no-build` matters while the service runs: it holds the build output open, so a build would fail.
-* Every result is saved in `output/ai/*.jsonl` before it goes into the CSV, so nothing is paid for twice, and if the CSV
-  is open in Excel the command says so; close it and run the command again (no new AI calls). `--redo` asks again anyway.
+* Every result is saved in the database as it arrives, so nothing is paid for twice and a stopped run keeps what it
+  finished. `--redo` asks again anyway.
 * Results belong to the version of your resume and context they were made with. After you change either, the next run
   would redo everything against the new version; the web UI asks first, and `--only-new` (both commands) does only the
   jobs without results. Results stay cached per version, so going back to an earlier version reuses its results
@@ -349,7 +379,8 @@ Notes:
 dotnet run --project src/JobScraper
 ```
 
-Settings live in `src/JobScraper/appsettings.json` under `Scraper` (folders, CSV path, default interval, concurrency, user agent).
+Settings live in `src/JobScraper/appsettings.json` under `Scraper` (folders, database and CSV paths, default interval,
+concurrency, user agent). Up to 4 sites are checked at once (`Scraper:MaxConcurrency`).
 
 To install as a Windows Service, from an elevated prompt:
 
@@ -361,6 +392,21 @@ sc.exe create JobScraper binPath= "C:\Services\JobScraper\JobScraper.exe" start=
 ```
 
 When it runs as a service, `sites/`, `presets/` and `output/` are relative to the install folder.
+
+### Memory
+
+JobScraper is tuned to stay small: the garbage collector runs without its concurrent background mode and with
+`ConserveMemory` (set in `JobScraper.csproj`), the database keeps only a small cache, and when the app goes quiet after
+doing something (a round of scraping, an AI run, an export, the page loading) it compacts its memory and gives it back
+to the system. Idle, with the page open or closed, it uses roughly 20-30 MB of private memory; a burst such as exporting
+every job briefly takes it to around 100-150 MB. `http://localhost:5080/api/scraper` shows the numbers under `memory`.
+`tools/testing/memtest.py` measures each step on a scratch copy.
+
+### Testing
+
+`tools/testing/` has local stand-ins (a fake career site, a fake Claude API and a fake webhook receiver) and end-to-end
+checks that run a scratch copy of the build against them, so tests cost nothing and never touch your data or your
+services (see its README). Unit tests: `dotnet test tests/JobScraper.Tests -c Release`.
 
 ## Limits
 

@@ -9,17 +9,11 @@ using JobScraper.Templates;
 
 namespace JobScraper.Matching;
 
-/// <summary>A job as the AI commands see it (one CSV row).</summary>
+/// <summary>A job as the AI runs see it (one row of the jobs table).</summary>
 public sealed record AiJob(string Site, string? JobId, string Title, string? Company, string? Location, string? Department, string? Url)
 {
-    /// <summary>Stable identity for cached results: the posting URL survives an Excel round trip better than a numeric id.</summary>
-    public string Key => $"{Site}|{(string.IsNullOrWhiteSpace(Url) ? $"{JobId}|{Title}" : Url.Trim())}".ToLowerInvariant();
-
-    public static AiJob FromRow(JobScraper.Jobs.CsvTable t, string[] r) => new(
-        t.Get(r, "Site"), Blank(t.Get(r, "JobId")), t.Get(r, "Title"), Blank(t.Get(r, "Company")),
-        Blank(t.Get(r, "Location")), Blank(t.Get(r, "Department")), Blank(t.Get(r, "Url")));
-
-    private static string? Blank(string s) => s.Length == 0 ? null : s;
+    /// <summary>Stable identity for saved results, stars and notifications (the jobs table's job_key).</summary>
+    public string Key => JobScraper.Jobs.JobFields.JobKey(Site, JobId, Title, Url);
 }
 
 /// <summary>The fetched posting: its text, where it came from, and what went wrong (if anything).</summary>
