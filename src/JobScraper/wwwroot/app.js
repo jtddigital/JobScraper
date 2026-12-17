@@ -353,6 +353,11 @@ document.addEventListener("click", (e) => {
 $("#page-size").addEventListener("change", (e) => { state.pageSize = Number(e.target.value); reload(); });
 const resetFilters = () => { Object.assign(state, DEFAULTS, { pageSize: state.pageSize, f: { ...DEFAULT_FILTER }, viewId: null }); reload(); };
 $("#f-reset").addEventListener("click", resetFilters);
+// On a phone the column headers (sort and per-column filters) fold away behind one button.
+$("#f-columns").addEventListener("click", (e) => {
+  const open = document.body.classList.toggle("show-cols");
+  e.currentTarget.setAttribute("aria-expanded", String(open));
+});
 $("#empty-reset").addEventListener("click", resetFilters);
 $("#prev").addEventListener("click", () => { if (state.page > 1) { state.page--; loadJobs(); } });
 $("#next").addEventListener("click", () => { if (state.page * state.pageSize < state.total) { state.page++; loadJobs(); } });
@@ -526,12 +531,12 @@ function renderRows() {
     return `<tr data-key="${esc(j.key)}"${classes ? ` class="${classes}"` : ""}>
       <td class="c-star"><button type="button" class="star" aria-pressed="${j.shortListed}" aria-label="Shortlist" title="${j.shortListed ? "Remove from shortlist" : "Add to shortlist"}">&#9733;</button></td>
       <td class="title-cell"><div><span class="t">${esc(j.title)}</span>${gone}</div>${reason ? `<div class="reason">${esc(reason)}</div>` : ""}</td>
-      <td>${esc(j.company)}</td>
-      <td class="loc muted">${esc(j.location)}</td>
-      <td class="num">${postedText(j.days, j.daysAtLeast)}</td>
-      <td class="num muted" title="${esc(j.firstSeenUtc)}">${esc(ago(j.firstSeenUtc))}</td>
-      <td><span class="badge ${matchClass(j.titleMatch)}">${esc(j.titleMatch || "Unscreened")}</span></td>
-      <td>${fitPills(j)}</td>
+      <td class="c-company">${esc(j.company)}</td>
+      <td class="c-location loc muted">${esc(j.location)}</td>
+      <td class="c-posted num">${postedText(j.days, j.daysAtLeast)}</td>
+      <td class="c-found num muted" title="${esc(j.firstSeenUtc)}">${esc(ago(j.firstSeenUtc))}</td>
+      <td class="c-match"><span class="badge ${matchClass(j.titleMatch)}">${esc(j.titleMatch || "Unscreened")}</span></td>
+      <td class="c-fit">${fitPills(j)}</td>
       <td class="c-status">${statusButtons(j.status)}</td>
     </tr>`;
   }).join("");

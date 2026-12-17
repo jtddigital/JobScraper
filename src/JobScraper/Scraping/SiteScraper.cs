@@ -126,6 +126,13 @@ public sealed class SiteScraper(IHttpClientFactory httpFactory, ILogger<SiteScra
                 logger.LogDebug("{Site}: detail lookup failed for {Id}: {Error}", t.Name, job.Id ?? job.Url, ex.Message);
                 result.Add(job);
                 failed++;
+                if (ex is HttpRequestException { StatusCode: (HttpStatusCode)423 or HttpStatusCode.TooManyRequests })
+                {
+                    // The site is limiting requests: more lookups now would only make it worse. Next poll tries again.
+                    logger.LogWarning("{Site}: detail lookups refused ({Error}); skipping the rest this poll", t.Name, ex.Message);
+                    failedInARow = 5;
+                    continue;
+                }
                 if (++failedInARow == 5)
                     logger.LogWarning("{Site}: 5 detail lookups failed in a row ({Error}); skipping the rest this poll", t.Name, ex.Message);
             }
@@ -148,6 +155,7 @@ public sealed class SiteScraper(IHttpClientFactory httpFactory, ILogger<SiteScra
     {
         for (var attempt = 1; ; attempt++)
         {
+            await HostGroups.WaitIfCoolingAsync(uri.Host, ct);
             using var req = new HttpRequestMessage(method, uri);
             foreach (var (k, v) in headers)
             {
@@ -165,14 +173,40 @@ public sealed class SiteScraper(IHttpClientFactory httpFactory, ILogger<SiteScra
             using var resp = await http.SendAsync(req, ct);
             if (resp.IsSuccessStatusCode) return await resp.Content.ReadAsStringAsync(ct);
 
-            var retryable = resp.StatusCode is HttpStatusCode.TooManyRequests or >= HttpStatusCode.InternalServerError;
-            if (!retryable || attempt >= 3)
-                throw new HttpRequestException($"{(int)resp.StatusCode} {resp.ReasonPhrase} from {uri}", null, resp.StatusCode);
+            var refused = (int)resp.StatusCode is 423 or 429;
+            var retryable = refused || resp.StatusCode >= HttpStatusCode.InternalServerError;
+            var botCheck = await BotCheckFallbackHandler.IsBotCheckAsync(resp, ct);
+            if (!retryable || attempt >= MaxAttempts)
+            {
+                if (refused || botCheck) HostGroups.Refused(uri.Host);
+                var why = botCheck
+                    ? " (Cloudflare's bot check" + (BotCheckFallbackHandler.CurlPath() is null ? "; installing curl lets JobScraper retry with it)" : ", which curl did not pass either)")
+                    : refused ? " (the site is limiting requests; JobScraper waits a few minutes before asking it again)" : "";
+                throw new HttpRequestException($"{(int)resp.StatusCode} {resp.ReasonPhrase} from {uri}{why}", null, resp.StatusCode);
+            }
 
-            var wait = resp.Headers.RetryAfter?.Delta ?? TimeSpan.FromSeconds(5 * attempt);
-            logger.LogWarning("{Site}: {Status} from {Uri}, retrying in {Wait}s", site, (int)resp.StatusCode, uri, wait.TotalSeconds);
+            var wait = RetryWait(resp.Headers.RetryAfter, attempt);
+            logger.LogWarning("{Site}: {Status} from {Uri}, retrying in {Wait:0.#}s", site, (int)resp.StatusCode, uri, wait.TotalSeconds);
             await Task.Delay(wait, ct);
         }
+    }
+
+    /// <summary>Tries per request, counting the first.</summary>
+    public const int MaxAttempts = 4;
+
+    /// <summary>First wait before a retry when the site doesn't say (Retry-After); it doubles each time. Tests shorten it.</summary>
+    public static TimeSpan RetryBase { get; set; } = TimeSpan.FromSeconds(4);
+
+    /// <summary>
+    /// The site's Retry-After when it gives one (capped at 2 minutes), else exponential backoff with jitter: about 4, 8, 16 s,
+    /// each anywhere from 75% to 125% of that so several sites don't retry in step.
+    /// </summary>
+    public static TimeSpan RetryWait(System.Net.Http.Headers.RetryConditionHeaderValue? retryAfter, int attempt)
+    {
+        var asked = retryAfter?.Delta ?? (retryAfter?.Date is { } date ? date - DateTimeOffset.UtcNow : null);
+        if (asked is { } a && a > TimeSpan.Zero) return a < TimeSpan.FromMinutes(2) ? a : TimeSpan.FromMinutes(2);
+        var exp = RetryBase * Math.Pow(2, attempt - 1);
+        return exp * (0.75 + Random.Shared.NextDouble() * 0.5);
     }
 
     private static bool UsesPagingTokens(SiteTemplate t)

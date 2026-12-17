@@ -1,6 +1,6 @@
 # JobScraper as a Home Assistant app. See DOCS.md.
 name: JobScraper
-version: "1.0.8"
+version: "1.0.9"
 slug: jobscraper
 description: Watches career sites for new jobs, rates them against your resume with Claude, and notifies your phone.
 url: https://github.com/jtddigital/JobScraper
