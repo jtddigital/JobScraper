@@ -6,7 +6,7 @@
   "type": "html",
   "request": { "url": "https://{{host}}/jobs/search?ss=1&in_iframe=1&pr=${page}" },
   "items": "li.iCIMS_JobCardItem",
-  "pagination": { "pageSize": 20, "startPage": 0, "maxPages": 60, "delayMs": 750 },
+  "pagination": { "pageSize": 20, "startPage": 0, "maxPages": 60, "delayMs": 750, "shortPageEnds": true },
   "fields": {
     "id": { "path": "a.iCIMS_Anchor", "attr": "href", "regex": "/jobs/(\\d+)/" },
     "title": "a.iCIMS_Anchor h3",

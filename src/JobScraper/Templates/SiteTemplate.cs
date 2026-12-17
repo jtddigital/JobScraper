@@ -96,6 +96,18 @@ public sealed class PaginationSpec
 
     public int FullEveryHours { get; set; } = 24;
 
+    /// <summary>
+    /// The listing shows the newest jobs first. A quick check then stops at the first page with no job that isn't already
+    /// in the list (usually page 1), since older pages hold only older jobs.
+    /// </summary>
+    public bool NewestFirst { get; set; }
+
+    /// <summary>
+    /// A page with fewer jobs than <see cref="PageSize"/> is the last one (so no request is made just to find the end). On
+    /// by itself when the request asks for ${pageSize} jobs and the site gives no total; set it for sites with a fixed page size.
+    /// </summary>
+    public bool ShortPageEnds { get; set; }
+
     /// <summary>JSON path to the total result count, if the API returns one.</summary>
     public string? Total { get; set; }
 
@@ -128,6 +140,12 @@ public sealed class DetailSpec
 
     /// <summary>Pause between lookups.</summary>
     public int DelayMs { get; set; } = 300;
+
+    /// <summary>
+    /// At most this many lookups per check. A new company's first check can find hundreds of jobs: the rest are recorded with
+    /// what the listing says (e.g. "Posted 30+ days ago") instead of a request each.
+    /// </summary>
+    public int MaxPerRun { get; set; } = 25;
 }
 
 /// <summary>Where a job's full description lives. Only fetched for jobs being analyzed (short-listed ones).</summary>

@@ -3,9 +3,10 @@
   // Handles both the table layout (tr.data-row) and the tile layout (li.job-tile). Site needs vars: host.
   "type": "html",
   "vars": { "locale": "en_US" },
-  "request": { "url": "https://{{host}}/search/?q=&locale={{locale}}&startrow=${offset}" },
+  "request": { "url": "https://{{host}}/search/?q=&locale={{locale}}&sortColumn=referencedate&sortDirection=desc&startrow=${offset}" },
   "items": "tr.data-row, li.job-tile",
-  "pagination": { "pageSize": 25, "maxPages": 80, "delayMs": 750 },
+  // Newest first: routine checks stop at the first page with nothing new; the whole list is read every 3 days.
+  "pagination": { "pageSize": 25, "maxPages": 80, "delayMs": 750, "quickPages": 3, "fullEveryHours": 72, "newestFirst": true, "shortPageEnds": true },
   "fields": {
     "id": { "path": "a.jobTitle-link", "attr": "href", "regex": "/(\\d+)/?$" },
     "title": "a.jobTitle-link",

@@ -2,8 +2,8 @@
   // Workday CXS API. From a URL like https://nvidia.wd5.myworkdayjobs.com/NVIDIAExternalCareerSite
   // the site needs vars: tenant = nvidia, wd = wd5, site = NVIDIAExternalCareerSite.  Optional: search.
   // Workday's Cloudflare front refuses clients that send many requests (a "Just a moment..." bot check). So, like every
-  // site, Workday sites are checked twice a day; one check a day reads only the first 3 pages (the newest jobs), and the
-  // whole list is read once a day. When the bot check answers anyway, every Workday site is left alone for a while (see Scraping/HostGroups.cs).
+  // site, Workday sites are checked twice a day; routine checks read only the newest jobs (up to 3 pages, stopping at the
+  // first page with nothing new), and the whole list, which is also when removed jobs are noticed, every 3 days. When the bot check answers anyway, every Workday site is left alone for a while (see Scraping/HostGroups.cs).
   "type": "json",
   "vars": { "search": "" },
   "request": {
@@ -13,7 +13,7 @@
     "body": { "appliedFacets": {}, "limit": "${pageSize}", "offset": "${offset}", "searchText": "{{search}}" }
   },
   "items": "jobPostings",
-  "pagination": { "pageSize": 20, "maxPages": 100, "total": "total", "delayMs": 2000, "quickPages": 3, "fullEveryHours": 20 },
+  "pagination": { "pageSize": 20, "maxPages": 100, "total": "total", "delayMs": 2000, "quickPages": 3, "fullEveryHours": 72, "newestFirst": true },
   "fields": {
     "id": "externalPath",
     "title": "title",

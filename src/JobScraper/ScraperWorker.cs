@@ -133,25 +133,29 @@ public sealed class ScraperWorker(
                         $"{(DateTime.UtcNow - lastFull).TotalHours:0.#} h ago; it's read every {paging.FullEveryHours} h");
             }
 
-            var scrape = await scraper.ScrapeFullAsync(site, ct);
-            var listingComplete = quick || scrape.Complete; // a quick check stops at its page limit by design
+            // The jobs already in the list: a quick check of a newest-first listing stops at a page with none new.
+            var known = store.Known(site.Name);
+            var scrape = await scraper.ScrapeFullAsync(site, ct, quick ? known.Contains : null);
+            var listingComplete = quick || scrape.Complete; // a quick check stops early by design
             var jobs = scrape.Jobs;
 
             // Detail lookups (e.g. exact posting dates) are only made for jobs about to be recorded, and recorded in
-            // batches so a long first run (every job is new) saves its progress as it goes.
-            var known = store.Known(site.Name);
+            // batches so a long first run (every job is new) saves its progress as it goes; at most MaxPerRun a check.
             var fresh = jobs.Count(j => !known.Contains(j));
             log.Add(fresh == 0 ? "No new jobs: every one is already in the list" : $"{fresh} not in the list yet; recording them");
             var added = 0;
+            var budget = new SiteScraper.DetailBudget(site.Detail?.MaxPerRun ?? int.MaxValue);
             foreach (var batch in jobs.Where(j => !known.Contains(j)).Chunk(100))
             {
-                var ready = await scraper.EnrichAsync(site, batch, ct);
+                var ready = await scraper.EnrichAsync(site, batch, ct, budget);
                 foreach (var j in store.AddNew(site.Name, ready))
                 {
                     added++;
                     logger.LogDebug("  + {Title} | {Location} | {Url}", j.Title, j.Location, j.Url);
                 }
             }
+            if (budget.Skipped > 0)
+                log.Add($"Detail lookups: {site.Detail!.MaxPerRun} made (the most per check); {budget.Skipped} jobs recorded with what the listing says");
             logger.LogInformation("{Site}: {Found} jobs found, {New} new ({Ms} ms)",
                 site.Name, jobs.Count, added, (int)(DateTime.UtcNow - started).TotalMilliseconds);
             health.Succeeded(site.Name, jobs.Count, scrape.Listed.Count, added, listingComplete, (int)(DateTime.UtcNow - started).TotalMilliseconds);
