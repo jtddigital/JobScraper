@@ -23,6 +23,7 @@ public static class CompaniesApi
     public static void Map(RouteGroupBuilder api)
     {
         api.MapGet("/companies", (SiteCatalog catalog, SiteHealth health, IOptions<ScraperOptions> o) => Results.Ok(List(catalog, health, o.Value)));
+        api.MapGet("/companies/status", (SiteCatalog catalog, SiteHealth health) => Results.Ok(Status(catalog, health)));
 
         // The run log: a company's recent runs, and one run's steps and the jobs it added.
         api.MapGet("/companies/runs", (SiteHealth health, string name) => Results.Ok(new { runs = health.RunLog(name) }));
@@ -123,6 +124,54 @@ public static class CompaniesApi
         }
     }
 
+    /// <summary>What's wrong with a company, as the Companies screen lists it.</summary>
+    private static List<Issue> Issues(SiteEntry e, SiteRun? run, DateTime? lastRun)
+    {
+        var issues = new List<Issue>();
+        if (e.Error is not null) issues.Add(new Issue("error", "Its settings have a problem: " + e.Error));
+        if (run is { Failures: > 0 })
+            issues.Add(new Issue("error", $"Last run failed{(run.Failures > 1 ? $" ({run.Failures} times in a row)" : "")}: {run.Error}"));
+        else if (e.Enabled && run is { Found: 0 })
+            issues.Add(new Issue("warn", run.Listed > 0
+                ? $"Its last run listed {run.Listed} jobs, but its filters kept none."
+                : "Its last run found no jobs: the site may have changed, or has no openings."));
+        if (run is { Failures: 0, Complete: false })
+            issues.Add(new Issue("info", "The listing stopped at its page limit, so some jobs may be missed (pagination.maxPages)."));
+        if (e.Enabled && e.Template is not null && run is null && lastRun is null)
+            issues.Add(new Issue("info", "Not run yet."));
+        return issues;
+    }
+
+    private static string Worst(List<Issue> issues) =>
+        issues.Count == 0 ? "ok" : issues.Any(i => i.Level == "error") ? "error" : issues.Any(i => i.Level == "warn") ? "warn" : "info";
+
+    /// <summary>
+    /// All companies' status in one: "error" when a company that's turned on is failing (or a site file can't be read), else
+    /// "warn" when one found no jobs, else "ok" once any has run ("none" before that). Companies turned off don't count.
+    /// </summary>
+    public static object Status(SiteCatalog catalog, SiteHealth health)
+    {
+        var snapshot = catalog.Load();
+        var runs = health.Runs();
+        var schedule = health.Schedule();
+        var on = snapshot.Entries.Where(e => e.Enabled).Select(e =>
+        {
+            runs.TryGetValue(e.Name, out var run);
+            schedule.TryGetValue(e.Name, out var sch);
+            var issues = Issues(e, run, sch.Last);
+            return (Name: e.Company ?? e.Name, Worst: Worst(issues), Ran: run is not null || sch.Last is not null);
+        }).ToList();
+        var failing = on.Where(c => c.Worst == "error").Select(c => c.Name).OrderBy(n => n, StringComparer.OrdinalIgnoreCase).ToList();
+        var empty = on.Where(c => c.Worst == "warn").Select(c => c.Name).OrderBy(n => n, StringComparer.OrdinalIgnoreCase).ToList();
+        var state = failing.Count > 0 || snapshot.FileErrors.Count > 0 ? "error" : empty.Count > 0 ? "warn" : on.Any(c => c.Ran) ? "ok" : "none";
+        return new
+        {
+            state, companies = on.Count, ok = on.Count(c => c.Worst is "ok" or "info" && c.Ran), notRun = on.Count(c => !c.Ran),
+            failing = failing.Count, noJobs = empty.Count, fileErrors = snapshot.FileErrors.Count,
+            failingNames = failing.Take(5), noJobsNames = empty.Take(5),
+        };
+    }
+
     private static object List(SiteCatalog catalog, SiteHealth health, ScraperOptions o)
     {
         var snapshot = catalog.Load();
@@ -137,26 +186,14 @@ public static class CompaniesApi
             runs.TryGetValue(e.Name, out var run);
             schedule.TryGetValue(e.Name, out var sch);
             var interval = Math.Max(1, e.Template?.IntervalMinutes ?? e.IntervalMinutes ?? o.DefaultIntervalMinutes);
-            var issues = new List<Issue>();
-            if (e.Error is not null) issues.Add(new Issue("error", "Its settings have a problem: " + e.Error));
-            if (run is { Failures: > 0 })
-                issues.Add(new Issue("error", $"Last run failed{(run.Failures > 1 ? $" ({run.Failures} times in a row)" : "")}: {run.Error}"));
-            else if (e.Enabled && run is { Found: 0 })
-                issues.Add(new Issue("warn", run.Listed > 0
-                    ? $"Its last run listed {run.Listed} jobs, but its filters kept none."
-                    : "Its last run found no jobs: the site may have changed, or has no openings."));
-            if (run is { Failures: 0, Complete: false })
-                issues.Add(new Issue("info", "The listing stopped at its page limit, so some jobs may be missed (pagination.maxPages)."));
-            if (e.Enabled && e.Template is not null && run is null && sch.Last is null)
-                issues.Add(new Issue("info", "Not run yet."));
+            var issues = Issues(e, run, sch.Last);
             return new
             {
                 name = e.Name, company = e.Company ?? e.Name, preset = e.Preset ?? (e.Template is { } t ? t.Type : null), enabled = e.Enabled,
                 intervalMinutes = interval, source = e.Source, file = e.File, changedHere = e.ChangedHere, error = e.Error,
                 json = e.Raw.ToJsonString(Pretty), runRequested = catalog.RunRequested(e.Name),
                 jobs = st, run, nextRunUtc = e.Enabled ? sch.Next : null, lastRunUtc = run?.LastRunUtc ?? sch.Last,
-                issues, worst = issues.Count == 0 ? "ok" : issues.Any(i => i.Level == "error") ? "error"
-                    : issues.Any(i => i.Level == "warn") ? "warn" : "info",
+                issues, worst = Worst(issues),
             };
         }).ToList();
 

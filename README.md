@@ -206,7 +206,9 @@ file.csv` chooses the file (by default `output/exports/`, named after the view).
 
 ## The Companies screen
 
-*Companies* in the header (or the *companies* count) lists every company JobScraper checks, with a summary on top: how
+The *Companies* button in the header has a dot for all companies at once: red when any company that's turned on is
+failing (or a site file can't be read), yellow when one found no jobs on its last run, green when all are OK (grey
+before any has run). Its tooltip names them. *Companies* (or the *companies* count) lists every company JobScraper checks, with a summary on top: how
 many companies (on and off), jobs found and still posted, new in 24 hours and 7 days, High matches, applied, how many
 are failing or found no jobs on their last run, and the job platforms in use (select one to list only its companies).
 Site files that can't be read are listed there too.

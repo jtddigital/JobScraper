@@ -710,3 +710,6 @@ a.btn { text-decoration: none; display: inline-flex; align-items: center; }
   .co-card b { font-size: 18px; }
   .toast { bottom: calc(16px + env(safe-area-inset-bottom)); }
 }
+
+/* The Companies button's status dot */
+#btn-companies .dot { margin-right: 7px; vertical-align: 0; }

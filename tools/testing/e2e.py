@@ -841,6 +841,9 @@ def cmd_companies(scratch):
         check(s["companies"] >= 3 and s["failing"] >= 2 and s["jobs"] > 0 and s["open"] > 0, f"summary: {s['companies']} companies, {s['failing']} failing, {s['jobs']} jobs")
         st, r = http("/api/companies/run", {"name": "Bad Preset Co"})
         check(st == 400, "a company with broken settings can't be run")
+        st, cs = http("/api/companies/status")
+        check(st == 200 and cs["state"] == "error" and "Down Co" in cs["failingNames"] and cs["fileErrors"] == 1,
+              f"the Companies button's dot: red while a company fails ({cs})")
 
         # The run log: a successful run lists the jobs it added and its steps; a failed run its error and what it tried.
         runs = http("/api/companies/runs?name=" + urllib.parse.quote("Fake Co"))[1]["runs"]

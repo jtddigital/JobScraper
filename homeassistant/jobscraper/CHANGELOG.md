@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.0.11
+
+- The Companies button shows a status dot for all companies: red if any is failing, yellow if any found no jobs,
+  green when all are OK. Hover over it for which ones. Companies turned off don't count.
+
 ## 1.0.10
 
 - A **run log** on each company's page: every check with what it found and how many were new, or its error. Select
