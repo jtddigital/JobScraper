@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.0.14
+
+- Every company, on every platform, is checked twice a day (every 12 hours) instead of every hour or every few hours.
+  No site is checked more often than that, whatever its own settings say, including companies added on the Companies
+  screen (`intervalMinutes` can still make a site less frequent, such as `1440` for once a day).
+- Workday: of its two checks a day, one reads the whole list and one only the newest pages.
+
 ## 1.0.13
 
 - Workday kept refusing with Cloudflare's bot check because of how many requests JobScraper sent it (all 71 Workday

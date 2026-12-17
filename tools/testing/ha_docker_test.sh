@@ -32,7 +32,7 @@ python3 "$ROOT/tools/testing/ha_check.py" setup "$W/data" "$W/config" "http://$S
 # As the Supervisor starts it: /data and /config mapped, SUPERVISOR_TOKEN set, "supervisor" resolving to 172.30.32.2.
 docker run -d --name jobscraper --network hassio-sim --ip "$APP" --add-host "supervisor:$SIM" --init \
   -e SUPERVISOR_TOKEN=test-supervisor-token -e TZ=America/New_York \
-  -e ANTHROPIC_BASE_URL="http://$SIM:5095" -e Scraper__SitesDirectory=/config/base-sites -e Scraper__TickSeconds=5 \
+  -e ANTHROPIC_BASE_URL="http://$SIM:5095" -e Scraper__SitesDirectory=/config/base-sites -e Scraper__TickSeconds=5 -e Scraper__MinIntervalMinutes=1 \
   -v "$W/data:/data" -v "$W/config:/config" "$IMAGE" > /dev/null
 (docker logs -f jobscraper > "$W/app.log" 2>&1 &)
 

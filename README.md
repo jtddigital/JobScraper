@@ -278,7 +278,13 @@ sites, for example, link to Workday postings, and the Workday preset is the simp
 Add `"company": "Acme"` to fill the Company column.
 
 Any part of a preset can be overridden in the site file (it is deep-merged over the preset), e.g.
-`"intervalMinutes": 180`, `"pagination": { "maxPages": 60 }`, or `"filters"` (see `sites/bosch.json`, `sites/nvidia.json`).
+`"intervalMinutes": 1440` (once a day), `"pagination": { "maxPages": 60 }`, or `"filters"` (see `sites/bosch.json`, `sites/nvidia.json`).
+
+**How often sites are checked.** Every site is checked twice a day: every 12 hours (`Scraper:DefaultIntervalMinutes`,
+720). No site is checked more often than `Scraper:MinIntervalMinutes` (also 720), whatever its own `intervalMinutes`
+says, so a site can be checked less often (`1440`: once a day) but not more. Career sites refuse clients that ask too
+often, and a new job stays posted for weeks, so twice a day finds the same jobs. Sites are spread over the 12 hours
+rather than checked all at once.
 
 ### 2. A new ATS: add a preset
 
@@ -328,7 +334,7 @@ sites are picked up without a restart; a broken file is logged and skipped.
   "name": "Acme",                       // required, unique; part of the dedupe key
   "company": "Acme",                    // the Company column unless fields.company is mapped
   "enabled": true,
-  "intervalMinutes": 60,                // defaults to Scraper:DefaultIntervalMinutes
+  "intervalMinutes": 1440,              // defaults to Scraper:DefaultIntervalMinutes (720); never below Scraper:MinIntervalMinutes (720)
   "type": "json",                       // "json" (APIs), "html" (CSS selectors), "xml" (RSS/XML feeds) or "js" (a script's value)
   "request": {
     "url": "https://api.example.com/jobs?page=${page}",

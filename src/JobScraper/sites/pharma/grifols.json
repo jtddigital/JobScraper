@@ -5,6 +5,5 @@
   "preset": "successfactors",
   "vars": {
     "host": "jobsearch.grifols.com"
-  },
-  "intervalMinutes": 180
+  }
 }

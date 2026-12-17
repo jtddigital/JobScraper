@@ -56,15 +56,15 @@ public sealed class ScraperWorker(
             foreach (var name in catalog.TakeRunRequests()) _nextRun[name] = now; // Run now, from the Companies screen
             var enabled = sites.Where(s => s.Enabled).ToList();
             status.SitesLoaded = enabled.Count;
-            status.IntervalMinutes = o.DefaultIntervalMinutes;
-            status.Schedules = enabled.GroupBy(s => Math.Max(1, s.IntervalMinutes ?? o.DefaultIntervalMinutes)).ToDictionary(g => g.Key, g => g.Count());
+            status.IntervalMinutes = o.IntervalFor(null);
+            status.Schedules = enabled.GroupBy(s => o.IntervalFor(s.IntervalMinutes)).ToDictionary(g => g.Key, g => g.Count());
 
             // Sites with no saved schedule (the first start, or new sites) are spread over their first interval.
             var unscheduled = enabled.Where(s => !_nextRun.ContainsKey(s.Name)).ToList();
             for (var i = 0; i < unscheduled.Count; i++)
             {
                 var site = unscheduled[i];
-                var interval = TimeSpan.FromMinutes(Math.Max(1, site.IntervalMinutes ?? o.DefaultIntervalMinutes));
+                var interval = TimeSpan.FromMinutes(o.IntervalFor(site.IntervalMinutes));
                 var due = now + interval * i / Math.Max(1, unscheduled.Count);
                 _nextRun[site.Name] = due;
                 if (due > now) store.SaveSchedule(site.Name, due, null);
@@ -84,7 +84,7 @@ public sealed class ScraperWorker(
                 }
                 if (!_running.TryAdd(site.Name, 0)) continue;
 
-                var interval = TimeSpan.FromMinutes(Math.Max(1, site.IntervalMinutes ?? o.DefaultIntervalMinutes));
+                var interval = TimeSpan.FromMinutes(o.IntervalFor(site.IntervalMinutes));
                 var next = now + interval;
                 _nextRun[site.Name] = next;
                 store.SaveSchedule(site.Name, next, now);
