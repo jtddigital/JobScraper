@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.0.15
+
+- In a job's details, the company name opens that company's page on the Companies screen.
+- *Delete company* on any company's page, built-in ones included. It's no longer checked and its jobs stay in the
+  list; a built-in company is listed under *Deleted companies*, where it can be restored.
+- *No jobs posted* is its own status (an outlined grey dot) and no longer counts as a problem: the Companies button's
+  dot is red for failing companies and yellow for paused ones only. There's a filter for it in the list.
+
 ## 1.0.14
 
 - Every company, on every platform, is checked twice a day (every 12 hours) instead of every hour or every few hours.

@@ -99,6 +99,8 @@ class Handler(BaseHTTPRequestHandler):
             with lock:
                 calls["cf"] += 1
             return self.send(429, b"<html><head><title>Just a moment...</title></head><body><script>window._cf_chl_opt={}</script></body></html>", "text/html")
+        if self.path.startswith("/site/empty"):
+            return self.send(200, {"jobs": []})  # a company with no openings right now
         if self.path.startswith("/site/broken"):
             return self.send(500, {"error": "fake outage"})
         if self.path.startswith("/block-postings"):

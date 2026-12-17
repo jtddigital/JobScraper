@@ -205,13 +205,13 @@ async function loadCompanyStatus() {
   const lines = [];
   if (s.failing) lines.push(`${fmt(s.failing)} failing${names(s.failingNames, s.failing)}`);
   if (s.fileErrors) lines.push(`${fmt(s.fileErrors)} site file${s.fileErrors === 1 ? "" : "s"} can't be read`);
-  if (s.noJobs) lines.push(`${fmt(s.noJobs)} found no jobs${names(s.noJobsNames, s.noJobs)}`);
   for (const p of s.pauses || [])
     lines.push(`${fmt(p.companies)} paused: ${p.platform} is refusing JobScraper until ${new Date(p.untilUtc).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}`);
   if (!lines.length) lines.push(s.ok === 1 ? "The company checked so far is OK" : `All ${fmt(s.ok)} companies checked so far are OK`);
   if (s.notRun) lines.push(`${fmt(s.notRun)} not run yet`);
+  if (s.noJobs) lines.push(`${fmt(s.noJobs)} with no jobs posted right now (not a problem)${names(s.noJobsNames, s.noJobs)}`);
   btn.title = lines.join("\n") + "\nClick for details.";
-  btn.setAttribute("aria-label", `Companies (${s.state === "error" ? "some failing" : s.state === "warn" ? "some found no jobs" : "all OK"})`);
+  btn.setAttribute("aria-label", `Companies (${s.state === "error" ? "some failing" : s.state === "warn" ? "some paused" : "all OK"})`);
 }
 
 function schedulePlan(s) {
@@ -745,7 +745,7 @@ function renderDrawer() {
   $("#drawer").innerHTML = `
     <button type="button" class="close" data-act="close" aria-label="Close">&times;</button>
     <h2>${esc(d.Title)}</h2>
-    <div class="sub">${esc(d.Company || d.Site)}${d.Location ? " · " + esc(d.Location) : ""}</div>
+    <div class="sub"><button type="button" class="link inline company-link" data-act="open-company" title="Open ${esc(d.Site)} on the Companies screen: its settings, checks and problems">${esc(d.Company || d.Site)}</button>${d.Location ? " · " + esc(d.Location) : ""}</div>
     ${d.RemovedUtc ? `<div class="callout warn gone-note"><b>No longer posted.</b> The scraper noticed on
       ${esc(new Date(d.RemovedUtc).toLocaleString())} that ${esc(d.Site)} no longer lists this job, so the link may not work.
       It stays in your list.</div>` : ""}
@@ -782,6 +782,7 @@ $("#drawer").addEventListener("click", (e) => {
   const d = state.detail;
   if (act === "close") closeDrawer();
   if (!d) return;
+  if (act === "open-company") openCompany(d.Site);
   if (act === "star") toggleStar(d.Key);
   if (act === "analyze") startAi({ kind: "analyze", keys: [d.Key], redo: Boolean(d.AnalyzedUtc) });
   if (act === "status") setStatus(d.Key, e.target.closest("[data-status]").dataset.status);
@@ -2590,6 +2591,13 @@ function openCompanies() {
   $("#companies-panel").focus();
 }
 
+// Opens the Companies screen on one company (a job's site). A company that's no longer set up shows the list.
+function openCompany(site) {
+  Object.assign(comp, { view: "detail", name: site, trial: null, draft: null, wanted: site });
+  if (comp.data) renderCompanyDetail();
+  openCompanies();
+}
+
 function closeCompanies() {
   $("#companies-panel").hidden = true;
   syncScrim();
@@ -2608,7 +2616,8 @@ function companyStatus(c) {
   if (!c.enabled) return { cls: "off", text: "Off" };
   if (c.worst === "error") return { cls: "error", text: c.error ? "Settings problem" : "Failing" };
   if (c.worst === "paused") return { cls: "warn", text: "Paused" };
-  if (c.worst === "warn") return { cls: "warn", text: "No jobs found" };
+  if (c.worst === "warn") return { cls: "warn", text: "Warning" };
+  if (c.worst === "nojobs") return { cls: "nojobs", text: "No jobs posted" };
   if (!c.lastRunUtc) return { cls: "info", text: "Not run yet" };
   return { cls: "ok", text: "OK" };
 }
@@ -2625,12 +2634,13 @@ function renderCompanyList() {
     const q = comp.q.trim().toLowerCase();
     if (q && !`${c.name} ${c.company} ${c.preset ?? ""}`.toLowerCase().includes(q)) return false;
     if (comp.show === "problems") return c.worst === "error" || c.worst === "warn" || c.worst === "paused";
+    if (comp.show === "nojobs") return c.worst === "nojobs";
     if (comp.show === "off") return !c.enabled;
     if (comp.show === "here") return c.source === "app" || c.changedHere;
     if (comp.show.startsWith("p:")) return (c.preset ?? "custom") === comp.show.slice(2);
     return true;
   });
-  const rank = { error: 0, paused: 1, warn: 2, info: 3, ok: 4 };
+  const rank = { error: 0, paused: 1, warn: 2, nojobs: 3, info: 4, ok: 5 };
   const by = {
     name: (a, b) => a.company.localeCompare(b.company),
     jobs: (a, b) => (b.jobs?.open ?? 0) - (a.jobs?.open ?? 0),
@@ -2652,7 +2662,7 @@ function renderCompanyList() {
       ${card(s.high, "High title matches")}
       ${card(s.applied, `applied · ${fmt(s.analyzed)} analyzed`)}
       ${card(s.failing, "failing", s.failing ? "bad" : "")}
-      ${card(s.warnings, "found no jobs last run", s.warnings ? "warnc" : "")}
+      ${card(s.noJobs, "with no jobs posted right now")}
       ${s.paused ? card(s.paused, "paused (their platform refused)", "warnc") : ""}
       ${card(s.ranToday, "checked in the last 24 hours")}
     </div>
@@ -2662,7 +2672,7 @@ function renderCompanyList() {
     <div class="co-tools">
       <input type="search" id="co-q" placeholder="Find a company" value="${esc(comp.q)}" aria-label="Find a company">
       <select id="co-show" aria-label="Show">
-        <option value="all">All companies</option><option value="problems">With problems</option>
+        <option value="all">All companies</option><option value="problems">With problems</option><option value="nojobs">No jobs posted</option>
         <option value="off">Turned off</option><option value="here">Added or changed here</option>
         ${comp.show.startsWith("p:") ? `<option value="${esc(comp.show)}">${esc(platformName(comp.show.slice(2)))}</option>` : ""}
       </select>
@@ -2690,6 +2700,11 @@ function renderCompanyList() {
           <td class="muted">${c.runRequested ? "now" : c.nextRunUtc ? esc(whenNext(c.nextRunUtc)) : "—"}</td></tr>`;
       }).join("") || `<tr><td colspan="8" class="muted">No companies match.</td></tr>`}</tbody>
     </table>
+    ${d.deleted.length ? `<section class="section"><h3>Deleted companies</h3>
+      <p class="muted small">Not checked. Their jobs stay in the list. Restore one to check it again with its original settings.</p>
+      <ul class="co-deleted">${d.deleted.map((x) => `<li>${esc(x.company)}${x.company !== x.name ? ` <span class="muted small">(${esc(x.name)})</span>` : ""}
+        <span class="muted small">· ${fmt(x.jobs)} jobs</span>
+        <button type="button" class="link inline" data-act="co-restore" data-name="${esc(x.name)}">Restore</button></li>`).join("")}</ul></section>` : ""}
     ${d.orphans.length ? `<section class="section"><h3>Jobs from companies no longer set up</h3>
       <p class="muted small">Their jobs stay in the list. Add the company again under the same name to check it again.</p>
       <ul>${d.orphans.map((o) => `<li>${esc(o.site)}: ${fmt(o.jobs)} jobs (${fmt(o.open)} still posted)</li>`).join("")}</ul></section>` : ""}`;
@@ -2724,7 +2739,15 @@ function showCompany(name) {
 
 function renderCompanyDetail() {
   const c = companyByName(comp.name);
-  if (!c) { comp.view = "list"; renderCompanyList(); return; }
+  if (!c) {
+    if (comp.wanted && comp.data && comp.wanted === comp.name)
+      toast(`“${comp.name}” isn't set up anymore (it was deleted or its file removed). Its jobs stay in the list.`);
+    comp.wanted = null;
+    comp.view = "list";
+    renderCompanyList();
+    return;
+  }
+  comp.wanted = null;
   const st = companyStatus(c);
   const j = c.jobs ?? {};
   const r = c.run;
@@ -2744,8 +2767,8 @@ function renderCompanyDetail() {
       <span class="spacer"></span>
       <button type="button" class="btn sm" data-act="co-run"${c.enabled && !c.error ? "" : " disabled"}>${c.runRequested ? "Starting…" : "Check now"}</button>
       <button type="button" class="btn sm" data-act="co-jobs"${j.jobs ? "" : " disabled"}>Show its jobs</button>
-      ${c.source === "app" ? `<button type="button" class="btn ghost sm danger" data-act="co-remove">Remove</button>`
-        : c.changedHere ? `<button type="button" class="btn ghost sm" data-act="co-remove">Undo changes made here</button>` : ""}
+      ${c.source !== "app" && c.changedHere ? `<button type="button" class="btn ghost sm" data-act="co-remove">Undo changes made here</button>` : ""}
+      <button type="button" class="btn ghost sm danger" data-act="co-delete">Delete company</button>
     </div>
     <section class="section"><h3>Jobs</h3><div class="co-grid">
       ${fact("Still posted", fmt(j.open ?? 0))}${fact("All found", fmt(j.jobs ?? 0))}${fact("New in 24 hours / 7 days", `${fmt(j.new24h ?? 0)} / ${fmt(j.new7d ?? 0)}`)}
@@ -3032,9 +3055,21 @@ $("#companies-panel").addEventListener("click", async (e) => {
     closeCompanies();
     reload();
   }
+  if (act === "co-delete" && c) {
+    const msg = c.source === "app"
+      ? `Delete “${c.company}”? It's no longer checked and its settings are gone. The jobs already found stay in the list.`
+      : `Delete “${c.company}”? It's no longer checked. The jobs already found stay in the list, and you can restore it from the end of the Companies list.`;
+    if (!confirm(msg)) return;
+    const r = await companyCall("api/companies/delete", { name: c.name }, `Deleted “${c.company}”.`);
+    if (r) { comp.view = "list"; comp.draft = null; renderCompanyList(); }
+  }
+  if (act === "co-restore") {
+    const name = t.dataset.name;
+    const r = await companyCall("api/companies/restore", { name }, "Restored. It's checked again within a minute.");
+    if (r) showCompany(name);
+  }
   if (act === "co-remove" && c) {
-    const msg = c.source === "app" ? `Remove “${c.company}”? It's no longer checked; the jobs already found stay in the list.`
-      : `Undo the changes made here to “${c.company}”? It goes back to the settings in ${c.file ?? "its file"}.`;
+    const msg = `Undo the changes made here to “${c.company}”? It goes back to the settings in ${c.file ?? "its file"}.`;
     if (!confirm(msg)) return;
     const r = await companyCall("api/companies/remove", { name: c.name }, (x) => x.result === "removed" ? "Removed." : "Back to the file's settings.");
     if (r?.result === "removed") { comp.view = "list"; renderCompanyList(); }
