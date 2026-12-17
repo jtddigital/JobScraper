@@ -1,0 +1,9 @@
+// Careers: waters.com  (icims, ~150 openings when added 2026-12-17)
+{
+  "name": "Waters",
+  "company": "Waters Corporation",
+  "preset": "icims",
+  "vars": {
+    "host": "careers-waters.icims.com"
+  }
+}

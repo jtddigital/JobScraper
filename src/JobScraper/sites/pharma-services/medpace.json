@@ -1,0 +1,9 @@
+// Careers: careers.medpace.com  (icims-site, ~790 openings when added 2026-12-17)
+{
+  "name": "Medpace",
+  "company": "Medpace",
+  "preset": "icims-site",
+  "vars": {
+    "host": "careers.medpace.com"
+  }
+}

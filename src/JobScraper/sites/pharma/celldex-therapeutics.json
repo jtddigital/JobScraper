@@ -1,0 +1,9 @@
+// Careers: careers.celldex.com  (icims-site, ~40 openings when added 2026-12-17)
+{
+  "name": "Celldex Therapeutics",
+  "company": "Celldex Therapeutics",
+  "preset": "icims-site",
+  "vars": {
+    "host": "careers.celldex.com"
+  }
+}

@@ -1,0 +1,9 @@
+// Careers: careers.cambrex.com  (icims-site, ~63 openings when added 2026-12-17)
+{
+  "name": "Cambrex",
+  "company": "Cambrex",
+  "preset": "icims-site",
+  "vars": {
+    "host": "careers.cambrex.com"
+  }
+}

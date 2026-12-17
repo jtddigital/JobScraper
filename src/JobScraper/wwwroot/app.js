@@ -2571,7 +2571,7 @@ const comp = { data: null, view: "list", name: null, q: "", show: "all", sort: "
 
 const PLATFORM_NAMES = { greenhouse: "Greenhouse", lever: "Lever", ashby: "Ashby", workday: "Workday", smartrecruiters: "SmartRecruiters",
   workable: "Workable", bamboohr: "BambooHR", jobvite: "Jobvite", rippling: "Rippling", paylocity: "Paylocity", ukg: "UKG",
-  oracle: "Oracle", phenom: "Phenom", teamtailor: "Teamtailor", xml: "Custom (XML)", eightfold: "Eightfold", successfactors: "SuccessFactors", radancy: "Radancy",
+  oracle: "Oracle", phenom: "Phenom", teamtailor: "Teamtailor", icims: "iCIMS", "icims-site": "iCIMS (own site)", xml: "Custom (XML)", eightfold: "Eightfold", successfactors: "SuccessFactors", radancy: "Radancy",
   json: "Custom (JSON)", html: "Custom (HTML)", custom: "Custom" };
 const platformName = (p) => PLATFORM_NAMES[p] ?? p ?? "Custom";
 const SOURCE_NAMES = { shipped: "built in", yours: "your sites folder", app: "added here" };

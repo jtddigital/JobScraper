@@ -1,0 +1,9 @@
+// Careers: meridianbioscience.com  (icims, ~30 openings when added 2026-12-17)
+{
+  "name": "Meridian Bioscience",
+  "company": "Meridian Bioscience",
+  "preset": "icims",
+  "vars": {
+    "host": "careers-meridianbioscience.icims.com"
+  }
+}

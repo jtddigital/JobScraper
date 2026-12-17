@@ -1,0 +1,9 @@
+// Careers: rocketpharma.com  (icims, ~9 openings when added 2026-12-17)
+{
+  "name": "Rocket Pharmaceuticals",
+  "company": "Rocket Pharmaceuticals",
+  "preset": "icims",
+  "vars": {
+    "host": "careers-rocketpharma.icims.com"
+  }
+}

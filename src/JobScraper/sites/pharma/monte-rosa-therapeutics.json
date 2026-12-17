@@ -1,0 +1,9 @@
+// Careers: monterosatx.com  (icims, ~20 openings when added 2026-12-17)
+{
+  "name": "Monte Rosa Therapeutics",
+  "company": "Monte Rosa Therapeutics",
+  "preset": "icims",
+  "vars": {
+    "host": "careers-monterosatx.icims.com"
+  }
+}

@@ -1,0 +1,20 @@
+// Careers: istobiologics.com/careers  (HubSpot page, no job platform; 0 openings when added 2026-12-17, 3 in March 2026)
+// The careers page writes its jobs into a script for its List.js listing:
+//   listing.values['listing_content_bucket-module-7'] = [ { intro_label: "Warehouse", title: "...", desc: "<p>Hopkinton, MA</p>",
+//     listing__item: "<a href=\"https://www.istobiologics.com/<job-page>\" ...>" }, ... ];
+// so this reads that list ("type": "js": JavaScript, not strict JSON). Each job links to its own page on the site.
+{
+  "name": "Isto Biologics",
+  "company": "Isto Biologics",
+  "type": "js",
+  "request": { "url": "https://www.istobiologics.com/careers" },
+  "contentRegex": "listing\\.values\\[[^\\]]*\\]\\s*=\\s*(\\[.*?\\])\\s*;\\s*</script>",
+  "items": "$",
+  "fields": {
+    "id": { "path": "listing__item", "regex": "href=\"https?://[^/\"]+/([^\"/?#]+)" },
+    "title": "title",
+    "location": { "path": "desc", "regex": ">([^<>]+)<" },
+    "department": "intro_label",
+    "url": { "path": "listing__item", "regex": "href=\"([^\"]+)\"" }
+  }
+}

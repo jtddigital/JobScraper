@@ -100,7 +100,9 @@ static void AddServices(IServiceCollection services, IConfiguration config, IHos
     services.AddHttpClient(JobScraper.Companies.BoardFinder.HttpClientName, (sp, http) =>
         {
             http.Timeout = TimeSpan.FromSeconds(25);
-            http.DefaultRequestHeaders.UserAgent.ParseAdd("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36");
+            // JobScraper's own user agent, not a browser's: iCIMS's firewall challenges clients that claim to be a browser, and
+            // finding a job board means reading its pages.
+            http.DefaultRequestHeaders.UserAgent.ParseAdd(JobScraper.Companies.BoardFinder.UserAgent);
             http.DefaultRequestHeaders.Accept.ParseAdd("text/html,application/json;q=0.9,*/*;q=0.8");
             http.DefaultRequestHeaders.AcceptLanguage.ParseAdd("en-US,en;q=0.9");
         })

@@ -1,0 +1,9 @@
+// Careers: bio-rad.com  (icims, ~70 openings when added 2026-12-17)
+{
+  "name": "Bio-Rad Laboratories",
+  "company": "Bio-Rad Laboratories",
+  "preset": "icims",
+  "vars": {
+    "host": "careers-biorad.icims.com"
+  }
+}

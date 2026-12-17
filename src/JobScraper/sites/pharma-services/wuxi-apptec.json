@@ -1,0 +1,9 @@
+// Careers: wuxiapptec.com (US sites)  (icims, ~70 openings when added 2026-12-17)
+{
+  "name": "WuXi AppTec",
+  "company": "WuXi AppTec",
+  "preset": "icims",
+  "vars": {
+    "host": "careers-wuxiapptec.icims.com"
+  }
+}

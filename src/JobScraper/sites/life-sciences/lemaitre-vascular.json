@@ -1,0 +1,9 @@
+// Careers: lemaitre.com  (icims, ~19 openings when added 2026-12-17)
+{
+  "name": "LeMaitre Vascular",
+  "company": "LeMaitre Vascular",
+  "preset": "icims",
+  "vars": {
+    "host": "careers-lemaitre.icims.com"
+  }
+}

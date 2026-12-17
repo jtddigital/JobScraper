@@ -1,0 +1,9 @@
+// Careers: endologix.com  (icims, ~27 openings when added 2026-12-17)
+{
+  "name": "Endologix",
+  "company": "Endologix",
+  "preset": "icims",
+  "vars": {
+    "host": "careersus-endologix.icims.com"
+  }
+}

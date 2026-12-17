@@ -226,8 +226,9 @@ Site files that can't be read are listed there too.
   of each company are kept; the step-by-step log is kept for every failed run and the last 10 successful ones.
 * **Add a company:** enter the name and, if you have it, the URL of its careers page or job board.
   * *Find the job board* (free) recognizes job-board URLs (Greenhouse, Lever, Ashby, Workday, SmartRecruiters,
-    Workable, BambooHR, Jobvite, Rippling, Paylocity, UKG, Oracle, Teamtailor), reads a careers page for links to one
-    (and for Phenom, Eightfold, SuccessFactors, Radancy and Teamtailor sites on the company's own domain), or tries the name as a Greenhouse, Lever or Ashby board.
+    Workable, BambooHR, Jobvite, Rippling, Paylocity, UKG, Oracle, Teamtailor, iCIMS), reads a careers page for links
+    to one (and for Phenom, Eightfold, SuccessFactors, Radancy, Teamtailor and iCIMS sites on the company's own domain;
+    an iCIMS portal that sends you on to the company's site is followed), or tries the name as a Greenhouse, Lever or Ashby board.
   * *Find with AI* has Claude search the web for the company's careers page and job board (one request with web
     search and web fetch, usually a few cents; the cost is shown).
   * *Set it up by hand*: pick the platform and fill in what it needs, or write the settings.
@@ -260,6 +261,8 @@ e.g. `sites/pharma/`):
 | Eightfold | page source mentions `eightfold.ai` and `domain=acme.com` | `{ "name": "Acme", "preset": "eightfold", "vars": { "host": "careers.acme.com", "domain": "acme.com" } }` |
 | SuccessFactors | `jobs.acme.com/search/?q=` with `/job/<title>/<id>/` links | `{ "name": "Acme", "preset": "successfactors", "vars": { "host": "jobs.acme.com" } }` |
 | Radancy (TalentBrew) | `jobs.acme.com/search-jobs`, links like `/job/<city>/<title>/<org>/<id>` | `{ "name": "Acme", "preset": "radancy", "vars": { "host": "jobs.acme.com" } }` |
+| iCIMS portal | `careers-acme.icims.com/jobs/search` (also `uscareers-`, `jobs-` and other prefixes) | `{ "name": "Acme", "preset": "icims", "vars": { "host": "careers-acme.icims.com" } }` |
+| iCIMS career site | `careers.acme.com/jobs` with `jibe` in the page source (the `careers-acme.icims.com` portal sends you there) | `{ "name": "Acme", "preset": "icims-site", "vars": { "host": "careers.acme.com" } }` (reads its `/api/jobs`) |
 | Teamtailor | `acme.teamtailor.com/jobs`, `acme.na.teamtailor.com/jobs`, or the company's domain with `teamtailor-cdn.com` in the page source | `{ "name": "Acme", "preset": "teamtailor", "vars": { "host": "acme.na.teamtailor.com" } }` (reads its `/jobs.rss` feed) |
 | Workable | `apply.workable.com/acme` | `{ "name": "Acme", "preset": "workable", "vars": { "account": "acme" } }` |
 | BambooHR | `acme.bamboohr.com/careers` | `{ "name": "Acme", "preset": "bamboohr", "vars": { "company": "acme" } }` |
@@ -288,6 +291,9 @@ Find the site's JSON API in the browser's DevTools Network tab (most career page
 If the page is server-rendered HTML, use `"type": "html"` with CSS selectors (see `sites/hn-jobs.json`). For an RSS or
 other XML feed, use `"type": "xml"`: the XML is read as JSON, so `items` and fields are the same paths (`rss.channel.item`,
 `link`, an attribute as `@name`; namespace prefixes are dropped, so `<tt:city>` is `city`; see `presets/teamtailor.json`).
+When a page writes its jobs into a script as a JavaScript value (`var jobs = [{ title: "..." }];`), use `"type": "js"`
+with a `contentRegex` that picks the value out: it's read like JSON, but keys may be unquoted, strings single-quoted
+and lists may end with a comma (see `sites/life-sciences/isto-biologics.json`).
 Examples: `sites/pharma/novo-nordisk.json` (a company's own JSON API) and `sites/pharma/abbvie.json` (HTML, split into partitions).
 
 ### Finding the platform for many companies at once
@@ -323,7 +329,7 @@ sites are picked up without a restart; a broken file is logged and skipped.
   "company": "Acme",                    // the Company column unless fields.company is mapped
   "enabled": true,
   "intervalMinutes": 60,                // defaults to Scraper:DefaultIntervalMinutes
-  "type": "json",                       // "json" (APIs), "html" (CSS selectors) or "xml" (RSS/XML feeds, JSON paths)
+  "type": "json",                       // "json" (APIs), "html" (CSS selectors), "xml" (RSS/XML feeds) or "js" (a script's value)
   "request": {
     "url": "https://api.example.com/jobs?page=${page}",
     "method": "GET",                    // or POST
