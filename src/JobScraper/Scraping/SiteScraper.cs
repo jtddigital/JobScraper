@@ -169,9 +169,12 @@ public sealed class SiteScraper(IHttpClientFactory httpFactory, ILogger<SiteScra
     {
         for (var attempt = 1; ; attempt++)
         {
-            if (HostGroups.CoolingFor(uri.Host) is { } cooling)
-                RunLog.Write($"Waiting {cooling.TotalSeconds:0} s: {HostGroups.Key(uri.Host)} refused a request a moment ago");
-            await HostGroups.WaitIfCoolingAsync(uri.Host, ct);
+            // A platform that refused JobScraper is left alone until its pause ends: nothing is sent.
+            if (HostGroups.PausedFor(uri.Host) is { } paused)
+            {
+                RunLog.Write($"Not sent: {paused.Platform} is paused until {paused.UntilUtc.ToLocalTime():MMM d, h:mm tt} ({paused.Reason})");
+                throw new PlatformPausedException(paused);
+            }
             using var req = new HttpRequestMessage(method, uri);
             foreach (var (k, v) in headers)
             {
@@ -209,22 +212,35 @@ public sealed class SiteScraper(IHttpClientFactory httpFactory, ILogger<SiteScra
                 if (logSuccess)
                     RunLog.Write($"{method} {RunLog.Short(uri)} → {(int)resp.StatusCode} {resp.ReasonPhrase}, {text.Length / 1024.0:0.#} KB in {started.Elapsed.TotalSeconds:0.0} s" +
                                  (attempt > 1 ? $" (try {attempt})" : ""));
+                HostGroups.Succeeded(uri.Host);
                 return text;
             }
 
             var refused = (int)resp.StatusCode is 423 or 429;
             var retryable = refused || resp.StatusCode >= HttpStatusCode.InternalServerError;
-            var botCheck = await BotCheckFallbackHandler.IsBotCheckAsync(resp, ct);
+            var botCheck = await BotCheck.IsBotCheckAsync(resp, ct);
             RunLog.Write($"{method} {RunLog.Short(uri)} → {(int)resp.StatusCode} {resp.ReasonPhrase} in {started.Elapsed.TotalSeconds:0.0} s" +
                          (botCheck ? " (Cloudflare's bot check page)" : resp.Headers.RetryAfter is { } ra ? $" (Retry-After: {ra})" : "") +
                          (await Snippet(resp, botCheck, ct) is { } snip ? $"\n          answer: {snip}" : ""));
+            // A bot check means the platform has decided JobScraper is a bot: retrying only confirms it. Stop, and leave the
+            // whole platform alone for a while (longer each time it happens again).
+            if (botCheck)
+            {
+                var pause = HostGroups.Pause(uri.Host, botCheck: true, $"its bot check (Cloudflare) refused a request with HTTP {(int)resp.StatusCode}");
+                RunLog.Write($"Stopped: {pause.Platform}'s bot check refused JobScraper. Its companies aren't checked until " +
+                             $"{pause.UntilUtc.ToLocalTime():MMM d, h:mm tt} ({(pause.UntilUtc - DateTime.UtcNow).TotalHours:0.#} h)");
+                logger.LogWarning("{Site}: {Platform}'s bot check refused a request; leaving it alone until {Until}", site, pause.Platform, pause.UntilUtc.ToLocalTime());
+                throw new HttpRequestException($"{(int)resp.StatusCode} {resp.ReasonPhrase} from {uri} ({pause.Platform}'s bot check refused it; " +
+                                               $"its companies are paused until {pause.UntilUtc.ToLocalTime():MMM d, h:mm tt})", null, resp.StatusCode);
+            }
             if (!retryable || attempt >= MaxAttempts)
             {
-                if (refused || botCheck) HostGroups.Refused(uri.Host);
-                var why = botCheck
-                    ? " (Cloudflare's bot check" + (resp.Headers.Contains(BotCheckFallbackHandler.CurlTriedHeader) ? ", which curl did not pass either)"
-                        : BotCheckFallbackHandler.CurlPath() is null ? "; installing curl lets JobScraper retry with it)" : ")")
-                    : refused ? " (the site is limiting requests; JobScraper waits a few minutes before asking it again)" : "";
+                var why = "";
+                if (refused)
+                {
+                    var pause = HostGroups.Pause(uri.Host, botCheck: false, $"it kept refusing requests (HTTP {(int)resp.StatusCode})");
+                    why = $" (the site is limiting requests; its companies are paused until {pause.UntilUtc.ToLocalTime():h:mm tt})";
+                }
                 throw new HttpRequestException($"{(int)resp.StatusCode} {resp.ReasonPhrase} from {uri}{why}", null, resp.StatusCode);
             }
 

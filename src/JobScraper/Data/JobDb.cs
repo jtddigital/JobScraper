@@ -151,6 +151,11 @@ public sealed class JobDb
         using (var r = info.ExecuteReader())
             while (r.Read()) columns.Add(r.GetString(1));
         if (!columns.Contains("status")) Exec(c, "ALTER TABLE jobs ADD COLUMN status TEXT; ALTER TABLE jobs ADD COLUMN status_utc TEXT;", tx);
+        var statusColumns = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        using (var info = Command(c, "PRAGMA table_info(site_status)", tx))
+        using (var r = info.ExecuteReader())
+            while (r.Read()) statusColumns.Add(r.GetString(1));
+        if (!statusColumns.Contains("last_full_utc")) Exec(c, "ALTER TABLE site_status ADD COLUMN last_full_utc TEXT", tx); // the last read of a whole listing
         if (!columns.Contains("description"))
             Exec(c, "ALTER TABLE jobs ADD COLUMN description TEXT; ALTER TABLE jobs ADD COLUMN description_source TEXT; " +
                     "ALTER TABLE jobs ADD COLUMN description_utc TEXT;", tx);

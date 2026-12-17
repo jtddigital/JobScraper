@@ -7,6 +7,5 @@
     "tenant": "pfizer",
     "wd": "wd1",
     "site": "PfizerCareers"
-  },
-  "intervalMinutes": 180
+  }
 }

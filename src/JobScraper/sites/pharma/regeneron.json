@@ -7,6 +7,5 @@
     "tenant": "regeneron",
     "wd": "wd1",
     "site": "Careers"
-  },
-  "intervalMinutes": 180
+  }
 }

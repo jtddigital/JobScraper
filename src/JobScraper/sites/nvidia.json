@@ -3,6 +3,5 @@
   "company": "NVIDIA",
   "preset": "workday",
   "vars": { "tenant": "nvidia", "wd": "wd5", "site": "NVIDIAExternalCareerSite", "search": "software engineer" },
-  "intervalMinutes": 180,
   "filters": { "titleExclude": ["intern"] }
 }

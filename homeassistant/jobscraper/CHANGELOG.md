@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.0.13
+
+- Workday kept refusing with Cloudflare's bot check because of how many requests JobScraper sent it (all 71 Workday
+  companies' whole listings, mostly every hour). Now:
+  - A bot check is never retried. Every Workday company is left alone for 2 hours, twice as long each time it happens
+    again right after a pause (up to a day), also across restarts; they're checked again when the pause ends.
+  - Workday companies are checked every 6 hours; routine checks read only the first 3 pages (the newest jobs), and the
+    whole list is read once a day. That's about a tenth of the requests.
+  - The Companies screen shows the pause, and its companies as *Paused* (yellow) instead of failing.
+- JobScraper no longer tries to get past bot checks: it sends its own user agent again instead of a browser's, and
+  the curl fallback is gone (curl is no longer in the app).
+
 ## 1.0.12
 
 - New job platform: iCIMS, both its career portals (`careers-<company>.icims.com`) and the newer career sites on a

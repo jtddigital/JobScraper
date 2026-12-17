@@ -19,7 +19,7 @@ lock = threading.Lock()
 received = []
 dropped = set()
 calls = {"site": int(sys.argv[2]) if len(sys.argv) > 2 else 0, "claude": 0, "titles": 0, "models": 0, "postings": 0, "refused": 0,
-         "analyses": 0, "last_posting": None, "company_lookups": 0}
+         "analyses": 0, "last_posting": None, "company_lookups": 0, "cf": 0}
 blocked = {"on": False}
 seen_keys = {"messages": None, "models": None}  # sha256 of the last API key seen, never the key itself
 TITLES = ["Senior IT Systems Engineer", "Validation Manager", "Lab Technician", "Veeva Vault Administrator",
@@ -94,6 +94,11 @@ class Handler(BaseHTTPRequestHandler):
             html = (f'<html><body><h1>Careers at {name}</h1><a href="/about">About</a>'
                     f'<a href="https://boards.greenhouse.io/{name}fake">See open positions</a></body></html>')
             return self.send(200, html.encode(), "text/html")
+        if self.path.startswith("/cf/"):
+            # Cloudflare's bot check ("Just a moment..."), as Workday's front answers clients it takes for bots.
+            with lock:
+                calls["cf"] += 1
+            return self.send(429, b"<html><head><title>Just a moment...</title></head><body><script>window._cf_chl_opt={}</script></body></html>", "text/html")
         if self.path.startswith("/site/broken"):
             return self.send(500, {"error": "fake outage"})
         if self.path.startswith("/block-postings"):

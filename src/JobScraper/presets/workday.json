@@ -1,22 +1,20 @@
 {
   // Workday CXS API. From a URL like https://nvidia.wd5.myworkdayjobs.com/NVIDIAExternalCareerSite
   // the site needs vars: tenant = nvidia, wd = wd5, site = NVIDIAExternalCareerSite.  Optional: search.
+  // Workday's Cloudflare front refuses clients that send many requests (a "Just a moment..." bot check). So Workday sites
+  // are checked every 6 hours, routine checks read only the first 3 pages (the newest jobs), and the whole list is read
+  // once a day. When the bot check answers anyway, every Workday site is left alone for a while (see Scraping/HostGroups.cs).
   "type": "json",
+  "intervalMinutes": 360,
   "vars": { "search": "" },
   "request": {
     "method": "POST",
     "url": "https://{{tenant}}.{{wd}}.myworkdayjobs.com/wday/cxs/{{tenant}}/{{site}}/jobs",
-    // What Workday's own job search page sends. Workday's Cloudflare front refuses requests that look less like a browser.
-    "headers": {
-      "Accept": "application/json",
-      "Content-Type": "application/json",
-      "Origin": "https://{{tenant}}.{{wd}}.myworkdayjobs.com",
-      "Referer": "https://{{tenant}}.{{wd}}.myworkdayjobs.com/en-US/{{site}}"
-    },
+    "headers": { "Accept": "application/json", "Content-Type": "application/json" },
     "body": { "appliedFacets": {}, "limit": "${pageSize}", "offset": "${offset}", "searchText": "{{search}}" }
   },
   "items": "jobPostings",
-  "pagination": { "pageSize": 20, "maxPages": 100, "total": "total", "delayMs": 1000 },
+  "pagination": { "pageSize": 20, "maxPages": 100, "total": "total", "delayMs": 2000, "quickPages": 3, "fullEveryHours": 24 },
   "fields": {
     "id": "externalPath",
     "title": "title",
@@ -29,7 +27,7 @@
   "detail": {
     "url": "https://{{tenant}}.{{wd}}.myworkdayjobs.com/wday/cxs/{{tenant}}/{{site}}${id}",
     "when": { "posted": "^$|\\+" },
-    "delayMs": 1000,
+    "delayMs": 2000,
     "fields": { "posted": "jobPostingInfo.startDate" }
   }
 }

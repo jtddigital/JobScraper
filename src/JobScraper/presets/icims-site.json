@@ -3,9 +3,7 @@
   // careers-<company>.icims.com portal sends you there). Reads the site's job API, which has every job with its location,
   // category and posting date. Site needs vars: host (e.g. careers.incyte.com).
   "type": "json",
-  "request": { "url": "https://{{host}}/api/jobs?page=${page}&limit=100",
-    // JobScraper's own user agent: iCIMS's firewall shows a human-verification page to clients that claim to be a browser.
-    "headers": { "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) JobScraper/1.0" } },
+  "request": { "url": "https://{{host}}/api/jobs?page=${page}&limit=100" },
   "items": "jobs",
   "pagination": { "pageSize": 100, "startPage": 1, "maxPages": 40, "total": "totalCount", "delayMs": 500 },
   "fields": {

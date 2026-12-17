@@ -20,6 +20,7 @@ public sealed class ScraperWorker(
     JobStore store,
     ScraperStatus status,
     JobEvents events,
+    JobScraper.Data.JobDb db,
     IOptions<ScraperOptions> options,
     IHostEnvironment env,
     ILogger<ScraperWorker> logger) : BackgroundService
@@ -32,6 +33,8 @@ public sealed class ScraperWorker(
         var o = options.Value;
         logger.LogInformation("Job scraper started. Sites: {Sites}  Database: {Db}", ResolvePath(o.SitesDirectory), store.DatabasePath);
         foreach (var (site, due) in store.LoadSchedule()) _nextRun[site] = due;
+        PlatformPauses.Restore(db);
+        HostGroups.Changed += () => PlatformPauses.Save(db);
 
         using var gate = new SemaphoreSlim(Math.Max(1, o.MaxConcurrency));
         using var timer = new PeriodicTimer(TimeSpan.FromSeconds(Math.Max(5, o.TickSeconds)));
@@ -70,6 +73,15 @@ public sealed class ScraperWorker(
             foreach (var site in enabled)
             {
                 if (_nextRun.TryGetValue(site.Name, out var due) && due > now) continue;
+
+                // Its platform refused JobScraper (a bot check, or too many requests): check it after the pause instead.
+                if (HostGroups.PausedForKey(HostGroups.KeyOf(site.Request.Url)) is { } pause)
+                {
+                    var after = pause.UntilUtc + TimeSpan.FromSeconds(Random.Shared.Next(0, 300));
+                    _nextRun[site.Name] = after;
+                    store.SaveSchedule(site.Name, after, null);
+                    continue;
+                }
                 if (!_running.TryAdd(site.Name, 0)) continue;
 
                 var interval = TimeSpan.FromMinutes(Math.Max(1, site.IntervalMinutes ?? o.DefaultIntervalMinutes));
@@ -109,7 +121,20 @@ public sealed class ScraperWorker(
         log.Add($"Checking {site.Name} ({site.Request.Method.ToUpperInvariant()} {site.Request.Url})");
         try
         {
+            // Big listings on platforms that limit requests: routine checks read only the first pages (the newest jobs), and
+            // the whole listing is read once every FullEveryHours.
+            var quick = false;
+            if (site.Pagination is { QuickPages: > 0 } paging && health.LastFull(site.Name) is { } lastFull &&
+                DateTime.UtcNow - lastFull < TimeSpan.FromHours(Math.Max(1, paging.FullEveryHours)))
+            {
+                quick = true;
+                paging.MaxPages = Math.Min(paging.MaxPages, paging.QuickPages.Value);
+                log.Add($"Quick check: the first {paging.MaxPages} pages (the newest jobs). The whole list was read " +
+                        $"{(DateTime.UtcNow - lastFull).TotalHours:0.#} h ago; it's read every {paging.FullEveryHours} h");
+            }
+
             var scrape = await scraper.ScrapeFullAsync(site, ct);
+            var listingComplete = quick || scrape.Complete; // a quick check stops at its page limit by design
             var jobs = scrape.Jobs;
 
             // Detail lookups (e.g. exact posting dates) are only made for jobs about to be recorded, and recorded in
@@ -129,9 +154,10 @@ public sealed class ScraperWorker(
             }
             logger.LogInformation("{Site}: {Found} jobs found, {New} new ({Ms} ms)",
                 site.Name, jobs.Count, added, (int)(DateTime.UtcNow - started).TotalMilliseconds);
-            health.Succeeded(site.Name, jobs.Count, scrape.Listed.Count, added, scrape.Complete, (int)(DateTime.UtcNow - started).TotalMilliseconds);
+            health.Succeeded(site.Name, jobs.Count, scrape.Listed.Count, added, listingComplete, (int)(DateTime.UtcNow - started).TotalMilliseconds);
+            if (!quick) health.MarkFull(site.Name);
             log.Add($"Done: {jobs.Count} jobs, {added} new");
-            health.Record(site.Name, started, DateTime.UtcNow, true, jobs.Count, scrape.Listed.Count, added, scrape.Complete, null, log.ToString());
+            health.Record(site.Name, started, DateTime.UtcNow, true, jobs.Count, scrape.Listed.Count, added, listingComplete, null, log.ToString());
             if (jobs.Count == 0)
                 logger.LogWarning("{Site}: template matched zero jobs - the site may have changed ({File})", site.Name, site.SourceFile);
             if (added > 0) events.OnJobsAdded();
@@ -154,6 +180,15 @@ public sealed class ScraperWorker(
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
             status.Stopped();
+        }
+        catch (PlatformPausedException paused)
+        {
+            // Its platform was paused while it waited its turn: not a failure of this company. It's checked after the pause.
+            status.Stopped();
+            var after = paused.Pause.UntilUtc + TimeSpan.FromSeconds(Random.Shared.Next(0, 300));
+            _nextRun[site.Name] = after;
+            store.SaveSchedule(site.Name, after, null);
+            logger.LogInformation("{Site}: not checked, {Message}", site.Name, paused.Message);
         }
         catch (Exception ex)
         {

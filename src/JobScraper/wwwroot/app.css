@@ -533,7 +533,7 @@ a.btn { text-decoration: none; display: inline-flex; align-items: center; }
 .dot.info, .dot.off { background: var(--border); }
 .co-issue { font-size: 12.5px; margin-top: 2px; }
 .co-issue.error { color: var(--danger, #c0392b); }
-.co-issue.warn { color: var(--medium, #b7791f); }
+.co-issue.warn, .co-issue.paused { color: var(--medium, #b7791f); }
 .co-issue.info { color: var(--muted); }
 .co-json { width: 100%; min-height: 220px; font-family: ui-monospace, Consolas, monospace; font-size: 12.5px; padding: 8px;
   border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--text); }
