@@ -25,6 +25,9 @@ public sealed class BotCheckFallbackHandler(ILogger<BotCheckFallbackHandler> log
 
     public static void Reset() => UseCurlUntil.Clear();
 
+    /// <summary>Set on a bot check answer that curl was also refused for.</summary>
+    public const string CurlTriedHeader = "X-JobScraper-Curl-Tried";
+
     protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
     {
         var host = request.RequestUri?.Host;
@@ -35,13 +38,19 @@ public sealed class BotCheckFallbackHandler(ILogger<BotCheckFallbackHandler> log
         var body = request.Content is null ? null : await request.Content.ReadAsByteArrayAsync(ct);
         var group = HostGroups.Key(host);
         if (UseCurlUntil.TryGetValue(group, out var until) && until > DateTime.UtcNow)
-            return await CurlAsync(curl, request, body, ct);
+        {
+            var direct = await CurlAsync(curl, request, body, ct);
+            RunLog.Write($"(sent with curl: {group}'s bot check refused the built-in client earlier) → {(int)direct.StatusCode}");
+            return direct;
+        }
 
         var resp = await base.SendAsync(request, ct);
         if (!await IsBotCheckAsync(resp, ct)) return resp;
 
         logger.LogInformation("{Host}: Cloudflare's bot check answered HTTP {Status}; trying again with curl", host, (int)resp.StatusCode);
+        RunLog.Write($"{request.Method} {RunLog.Short(request.RequestUri)} → {(int)resp.StatusCode}: Cloudflare's bot check; trying again with curl");
         var viaCurl = await CurlAsync(curl, request, body, ct);
+        RunLog.Write($"curl → {(int)viaCurl.StatusCode}{(viaCurl.IsSuccessStatusCode ? $"; {group} goes through curl for the next {Remember.TotalHours:0} hours" : "")}");
         if (viaCurl.IsSuccessStatusCode)
         {
             logger.LogInformation("{Host}: curl got through; requests to {Group} use curl for the next {Hours} hours", host, group, Remember.TotalHours);
@@ -50,6 +59,7 @@ public sealed class BotCheckFallbackHandler(ILogger<BotCheckFallbackHandler> log
             return viaCurl;
         }
         viaCurl.Dispose();
+        resp.Headers.TryAddWithoutValidation(CurlTriedHeader, "1");
         return resp;
     }
 

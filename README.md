@@ -217,6 +217,11 @@ Site files that can't be read are listed there too.
 * **A company:** its jobs, its last run (jobs listed, new, how long it took, the last error), and its settings as in a
   site file (JSON) to change and save. *Try these settings* reads the site once and shows what it finds, saving
   nothing. *Check now* runs it within a minute; *Show its jobs* filters the table to it; the switch turns it off.
+* **The run log** (on a company's page): every check, newest first, with when it ran, how many jobs it found (and listed
+  before the site's filters), how many were new, how long it took, or the error. Select a successful run for the new
+  jobs it found (select one to open it); select a failed run for the error and *What it tried*: each request and the
+  site's answer, retries and waits, Cloudflare bot checks and curl, pages read, and where it stopped. The last 60 runs
+  of each company are kept; the step-by-step log is kept for every failed run and the last 10 successful ones.
 * **Add a company:** enter the name and, if you have it, the URL of its careers page or job board.
   * *Find the job board* (free) recognizes job-board URLs (Greenhouse, Lever, Ashby, Workday, SmartRecruiters,
     Workable, BambooHR, Jobvite, Rippling, Paylocity, UKG, Oracle, Teamtailor), reads a careers page for links to one
@@ -369,7 +374,7 @@ Workday sits behind Cloudflare, whose bot check can refuse .NET's HTTP client (a
 403, even on the first request) while a browser on the same machine gets in. Requests look like a browser's (user agent,
 language, HTTP/2, Workday's own `Origin`/`Referer`), and when the bot check still answers and `curl` is installed (it is
 in the Home Assistant app, and on Windows 10 and later), the request is sent again with curl; if curl gets through, that
-platform's requests go through curl for the next 6 hours. The Companies screen shows which check stopped a company.
+platform's requests go through curl for the next 6 hours. A company's run log on the Companies screen shows each request, retry and bot check.
 
 Field object properties: `path` (alias `selector`), `attr` (html: read an attribute such as `href`; relative links are made absolute),
 `regex` (first capture group is kept), `transform` (`date`, `epochMs`, `epochS`, `absoluteUrl`, `lower`, `upper`),

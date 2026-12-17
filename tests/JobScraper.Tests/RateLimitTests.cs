@@ -15,6 +15,7 @@ public class RateLimitTests
     [InlineData("boards-api.greenhouse.io", "greenhouse.io")]
     [InlineData("careers.example.co.uk", "example.co.uk")]
     [InlineData("example.com", "example.com")]
+    [InlineData("127.0.0.1", "127.0.0.1")]
     public void Sites_on_one_platform_share_a_group(string host, string group) => Assert.Equal(group, HostGroups.Key(host));
 
     [Fact]

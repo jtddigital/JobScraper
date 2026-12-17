@@ -29,11 +29,16 @@ public sealed class SiteScraper(IHttpClientFactory httpFactory, ILogger<SiteScra
         for (var n = 0; n < partitions.Count; n++)
         {
             if (n > 0 && t.Pagination?.DelayMs is > 0 and var d) await Task.Delay(d, ct);
+            if (partitions.Count > 1) RunLog.Write($"Listing {n + 1} of {partitions.Count}: {partitions[n]}");
             complete &= await ScrapeListingAsync(t, parser, http, partitions[n], results, ct);
         }
 
         var listed = results.Values.ToList();
-        return new ScrapeResult(listed.Where(j => PassesFilters(j, t.Filters)).ToList(), listed, complete);
+        var kept = listed.Where(j => PassesFilters(j, t.Filters)).ToList();
+        RunLog.Write(kept.Count == listed.Count
+            ? $"Listed {listed.Count} jobs{(complete ? "" : " (stopped at the page limit; there may be more)")}"
+            : $"Listed {listed.Count} jobs, {kept.Count} kept by the site's filters{(complete ? "" : " (stopped at the page limit; there may be more)")}");
+        return new ScrapeResult(kept, listed, complete);
     }
 
     /// <summary>Returns false when it stopped at the page limit rather than at the end of the listing.</summary>
@@ -70,6 +75,8 @@ public sealed class SiteScraper(IHttpClientFactory httpFactory, ILogger<SiteScra
             }
 
             logger.LogDebug("{Site} {Partition} page {Page}: {Count} items ({Fresh} new)", t.Name, partition, i + 1, parsed.Items.Count, fresh);
+            RunLog.Write($"Page {i + 1}: {parsed.Items.Count} jobs" + (fresh < parsed.Items.Count ? $" ({fresh} not seen on earlier pages)" : "") +
+                         (i == 0 && parsed.Total is > 0 and var tot ? $"; the site says {tot} in all" : ""));
 
             // Stop conditions: empty page, a page that repeats what we've seen (site ignores paging), or no way to page further.
             if (parsed.Items.Count == 0 || fresh == 0 || paging is null) return true;
@@ -84,7 +91,11 @@ public sealed class SiteScraper(IHttpClientFactory httpFactory, ILogger<SiteScra
             }
             else if (!usesTokens) return true;
 
-            if (last) return false; // the page limit: there may be more jobs than were read
+            if (last)
+            {
+                RunLog.Write($"Stopped at the page limit ({maxPages} pages)");
+                return false; // the page limit: there may be more jobs than were read
+            }
             if (paging.DelayMs > 0) await Task.Delay(paging.DelayMs, ct);
         }
         return true;
@@ -117,13 +128,14 @@ public sealed class SiteScraper(IHttpClientFactory httpFactory, ILogger<SiteScra
             try
             {
                 var uri = new Uri(d.Url.Replace("${id}", job.Id ?? "").Replace("${url}", job.Url ?? ""));
-                var content = await SendAsync(http, t.Name, HttpMethod.Get, uri, accept, null, null, ct);
+                var content = await SendAsync(http, t.Name, HttpMethod.Get, uri, accept, null, null, ct, logSuccess: false);
                 result.Add(job.WithValues(DetailParser.Parse(content, uri, d)));
                 failedInARow = 0;
             }
             catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
             {
                 logger.LogDebug("{Site}: detail lookup failed for {Id}: {Error}", t.Name, job.Id ?? job.Url, ex.Message);
+                if (failed < 5) RunLog.Write($"Detail lookup failed for {job.Title}: {ex.Message}");
                 result.Add(job);
                 failed++;
                 if (ex is HttpRequestException { StatusCode: (HttpStatusCode)423 or HttpStatusCode.TooManyRequests })
@@ -139,6 +151,8 @@ public sealed class SiteScraper(IHttpClientFactory httpFactory, ILogger<SiteScra
         }
 
         if (looked > 0) logger.LogDebug("{Site}: {Looked} detail lookups, {Failed} failed", t.Name, looked, failed);
+        if (looked > 0) RunLog.Write($"Detail lookups for {looked} new jobs: {looked - failed} read, {failed} failed" +
+                                     (failedInARow >= 5 ? "; the rest were skipped this run" : ""));
         return result;
     }
 
@@ -151,10 +165,12 @@ public sealed class SiteScraper(IHttpClientFactory httpFactory, ILogger<SiteScra
             body, t.Request.Headers.GetValueOrDefault("Content-Type"), ct);
 
     private async Task<string> SendAsync(HttpClient http, string site, HttpMethod method, Uri uri, IEnumerable<KeyValuePair<string, string>> headers,
-        string? body, string? contentType, CancellationToken ct)
+        string? body, string? contentType, CancellationToken ct, bool logSuccess = true)
     {
         for (var attempt = 1; ; attempt++)
         {
+            if (HostGroups.CoolingFor(uri.Host) is { } cooling)
+                RunLog.Write($"Waiting {cooling.TotalSeconds:0} s: {HostGroups.Key(uri.Host)} refused a request a moment ago");
             await HostGroups.WaitIfCoolingAsync(uri.Host, ct);
             using var req = new HttpRequestMessage(method, uri);
             foreach (var (k, v) in headers)
@@ -170,24 +186,70 @@ public sealed class SiteScraper(IHttpClientFactory httpFactory, ILogger<SiteScra
                     req.Content.Headers.ContentType = System.Net.Http.Headers.MediaTypeHeaderValue.Parse(contentType);
             }
 
-            using var resp = await http.SendAsync(req, ct);
-            if (resp.IsSuccessStatusCode) return await resp.Content.ReadAsStringAsync(ct);
+            var started = System.Diagnostics.Stopwatch.StartNew();
+            HttpResponseMessage sent;
+            try
+            {
+                sent = await http.SendAsync(req, ct);
+            }
+            catch (TaskCanceledException) when (!ct.IsCancellationRequested)
+            {
+                RunLog.Write($"{method} {RunLog.Short(uri)} → no answer in {started.Elapsed.TotalSeconds:0} s (timed out)");
+                throw new HttpRequestException($"{uri} didn't answer in {http.Timeout.TotalSeconds:0} seconds");
+            }
+            catch (HttpRequestException ex)
+            {
+                RunLog.Write($"{method} {RunLog.Short(uri)} → couldn't connect: {ex.Message}");
+                throw;
+            }
+            using var resp = sent;
+            if (resp.IsSuccessStatusCode)
+            {
+                var text = await resp.Content.ReadAsStringAsync(ct);
+                if (logSuccess)
+                    RunLog.Write($"{method} {RunLog.Short(uri)} → {(int)resp.StatusCode} {resp.ReasonPhrase}, {text.Length / 1024.0:0.#} KB in {started.Elapsed.TotalSeconds:0.0} s" +
+                                 (attempt > 1 ? $" (try {attempt})" : ""));
+                return text;
+            }
 
             var refused = (int)resp.StatusCode is 423 or 429;
             var retryable = refused || resp.StatusCode >= HttpStatusCode.InternalServerError;
             var botCheck = await BotCheckFallbackHandler.IsBotCheckAsync(resp, ct);
+            RunLog.Write($"{method} {RunLog.Short(uri)} → {(int)resp.StatusCode} {resp.ReasonPhrase} in {started.Elapsed.TotalSeconds:0.0} s" +
+                         (botCheck ? " (Cloudflare's bot check page)" : resp.Headers.RetryAfter is { } ra ? $" (Retry-After: {ra})" : "") +
+                         (await Snippet(resp, botCheck, ct) is { } snip ? $"\n          answer: {snip}" : ""));
             if (!retryable || attempt >= MaxAttempts)
             {
                 if (refused || botCheck) HostGroups.Refused(uri.Host);
                 var why = botCheck
-                    ? " (Cloudflare's bot check" + (BotCheckFallbackHandler.CurlPath() is null ? "; installing curl lets JobScraper retry with it)" : ", which curl did not pass either)")
+                    ? " (Cloudflare's bot check" + (resp.Headers.Contains(BotCheckFallbackHandler.CurlTriedHeader) ? ", which curl did not pass either)"
+                        : BotCheckFallbackHandler.CurlPath() is null ? "; installing curl lets JobScraper retry with it)" : ")")
                     : refused ? " (the site is limiting requests; JobScraper waits a few minutes before asking it again)" : "";
                 throw new HttpRequestException($"{(int)resp.StatusCode} {resp.ReasonPhrase} from {uri}{why}", null, resp.StatusCode);
             }
 
             var wait = RetryWait(resp.Headers.RetryAfter, attempt);
+            RunLog.Write($"Waiting {wait.TotalSeconds:0.0} s, then try {attempt + 1} of {MaxAttempts}");
             logger.LogWarning("{Site}: {Status} from {Uri}, retrying in {Wait:0.#}s", site, (int)resp.StatusCode, uri, wait.TotalSeconds);
             await Task.Delay(wait, ct);
+        }
+    }
+
+    /// <summary>The start of an error answer, for the run log (not for bot check pages, which are only script).</summary>
+    private static async Task<string?> Snippet(HttpResponseMessage resp, bool botCheck, CancellationToken ct)
+    {
+        if (botCheck) return null;
+        try
+        {
+            var text = await resp.Content.ReadAsStringAsync(ct);
+            if (resp.Content.Headers.ContentType?.MediaType is "text/html")
+                text = Regex.Replace(Regex.Replace(text, "<(script|style)[^>]*>.*?</\\1>", " ", RegexOptions.Singleline | RegexOptions.IgnoreCase), "<[^>]+>", " ");
+            text = Regex.Replace(text, "\\s+", " ").Trim();
+            return text.Length == 0 ? null : text.Length > 300 ? text[..300] + "…" : text;
+        }
+        catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException or RegexMatchTimeoutException)
+        {
+            return null;
         }
     }
 

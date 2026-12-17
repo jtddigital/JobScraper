@@ -684,6 +684,7 @@ async function openDrawer(key) {
 
 function closeDrawer() {
   $("#drawer").hidden = true;
+  $("#drawer").classList.remove("over");
   syncScrim();
   state.selected = null;
   state.detail = null;
@@ -2681,6 +2682,7 @@ function showCompany(name) {
   comp.view = "detail";
   comp.name = name;
   comp.trial = null;
+  comp.runs = { name, list: null, lastRun: undefined, open: null, detail: null };
   renderCompanyDetail();
   $("#companies-panel").scrollTop = 0;
 }
@@ -2725,6 +2727,10 @@ function renderCompanyDetail() {
       ${r?.lastOkUtc ? fact("Last worked", esc(ago(r.lastOkUtc))) : ""}
       ${r?.error ? fact("Last error", `<span class="small">${esc(r.error)}${r.errorUtc ? ` <span class="muted">(${esc(ago(r.errorUtc))})</span>` : ""}</span>`) : ""}
     </div></section>
+    <section class="section"><h3>Run log</h3>
+      <p class="muted small">Each check: what it found or why it failed. Select a run for the jobs it added, or for what it tried and the error.</p>
+      <div id="co-runs">${runsHtml()}</div>
+    </section>
     <section class="section"><h3>Settings</h3>
       <p class="muted small">The site's settings, as in a site file: usually a <code>preset</code> (the job platform) and its <code>vars</code>.
         You can also set <code>intervalMinutes</code> (how often it's checked), <code>filters</code> (e.g. <code>{"titleInclude": ["software"]}</code>)
@@ -2738,6 +2744,92 @@ function renderCompanyDetail() {
       </div>
       <div id="co-trial" class="co-trial">${comp.trial ? trialHtml(comp.trial) : ""}</div>
     </section>`;
+  loadRuns(c);
+}
+
+// ---------- a company's run log ----------
+
+/** Loads the run log when the company changes or has run since it was loaded. */
+async function loadRuns(c) {
+  const runs = comp.runs;
+  if (!runs || runs.name !== c.name || runs.lastRun === (c.lastRunUtc ?? null) || runs.loading) return;
+  runs.loading = true;
+  try {
+    const r = await api("api/companies/runs?name=" + encodeURIComponent(c.name));
+    if (comp.runs !== runs) return;
+    runs.list = r.runs;
+    runs.lastRun = c.lastRunUtc ?? null;
+    runs.error = null;
+  } catch (e) {
+    runs.error = e.message;
+  } finally {
+    runs.loading = false;
+  }
+  if (comp.view === "detail" && comp.runs === runs) $("#co-runs").innerHTML = runsHtml();
+}
+
+const runWhen = (utc) => new Date(utc).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+
+function runsHtml() {
+  const runs = comp.runs;
+  if (!runs?.list) return runs?.error ? `<p class="error small">${esc(runs.error)}</p>` : `<p class="muted small">Loading…</p>`;
+  if (!runs.list.length) return `<p class="muted small">No runs recorded yet. Runs are logged from version 1.0.10 on; the next check shows here.</p>`;
+  return `<ul class="run-log">${runs.list.map((x) => {
+    const open = runs.open === x.id;
+    const summary = x.ok
+      ? `${fmt(x.found)} jobs${x.listed > x.found ? ` <span class="muted">(${fmt(x.listed)} listed)</span>` : ""}${x.complete === false ? ` <span class="muted">(page limit)</span>` : ""} · ` +
+        (x.added ? `<b>${fmt(x.added)} new</b>` : `<span class="muted">no new</span>`)
+      : `<span class="run-err">${esc(shortError(x.error))}</span>`;
+    const cls = !x.ok ? "fail" : x.found === 0 ? "warn" : "ok";
+    return `<li class="run ${cls}${open ? " open" : ""}">
+      <button type="button" class="run-row" data-act="co-run-open" data-id="${x.id}" aria-expanded="${open}">
+        <span class="dot ${cls === "fail" ? "error" : cls === "warn" ? "warn" : ""}"></span>
+        <span class="run-when" title="${esc(x.startedUtc)}">${esc(runWhen(x.startedUtc))}</span>
+        <span class="run-what">${summary}</span>
+        <span class="run-ms muted">${x.ms != null ? `${(x.ms / 1000).toFixed(1)} s` : ""}</span>
+      </button>
+      ${open ? `<div class="run-detail">${runDetailHtml(x)}</div>` : ""}
+    </li>`;
+  }).join("")}</ul>`;
+}
+
+/** The first line of an error, without the long URL the scraper adds. */
+const shortError = (e) => (e ?? "failed").split("\n")[0].replace(/ from https?:\/\/\S+/, "");
+
+function runDetailHtml(x) {
+  const d = comp.runs.detail;
+  if (!d || d.run.id !== x.id) return `<p class="muted small">Loading…</p>`;
+  if (d.error) return `<p class="error small">${esc(d.error)}</p>`;
+  const steps = d.log
+    ? `<details class="run-steps"${x.ok ? "" : " open"}><summary>${x.ok ? "What it did" : "What it tried"}</summary><pre class="log">${esc(d.log)}</pre></details>`
+    : `<p class="muted small">${x.ok ? "Its step-by-step log is kept only for the last few successful runs." : ""}</p>`;
+  if (!x.ok) return `<div class="callout warn">${esc(x.error ?? "Failed")}</div>${steps}`;
+  const jobs = d.jobs.length
+    ? `<ul class="run-jobs">${d.jobs.map((j) => `<li>
+        <button type="button" class="link job-link" data-key="${esc(j.key)}" title="Open this job's details">${esc(j.title)}</button>
+        ${j.titleMatch ? `<span class="badge ${matchClass(j.titleMatch)}">${esc(j.titleMatch)}</span>` : ""}
+        <span class="muted small">${esc(j.location ?? "")}</span>
+        ${j.url ? `<a class="small" href="${esc(j.url)}" target="_blank" rel="noopener" title="Open the posting">↗</a>` : ""}</li>`).join("")}</ul>
+       ${d.more ? `<p class="muted small">Showing the first ${fmt(d.jobs.length)} of ${fmt(x.added)}.</p>` : ""}`
+    : x.added
+      ? `<p class="muted small">${fmt(x.added)} new jobs, no longer in the list.</p>`
+      : `<p class="muted small">No new jobs: everything it found was already in the list.</p>`;
+  return `<p class="small"><b>${x.added ? `${fmt(x.added)} new ${x.added === 1 ? "job" : "jobs"}` : "Nothing new"}</b>
+    <span class="muted">· ${fmt(x.found)} found${x.listed > x.found ? `, ${fmt(x.listed)} before the site's filters` : ""}${x.complete === false ? ", stopped at the page limit" : ""}
+    · ${esc(new Date(x.startedUtc).toLocaleString())}</span></p>${jobs}${steps}`;
+}
+
+async function toggleRun(id) {
+  const runs = comp.runs;
+  if (runs.open === id) { runs.open = null; $("#co-runs").innerHTML = runsHtml(); return; }
+  runs.open = id;
+  runs.detail = null;
+  $("#co-runs").innerHTML = runsHtml();
+  let d;
+  try { d = await api("api/companies/runs/" + id); } catch (e) { d = { run: { id }, error: e.message }; }
+  if (comp.runs !== runs || runs.open !== id) return;
+  runs.detail = d;
+  $("#co-runs").innerHTML = runsHtml();
 }
 
 function presetHint(preset) {
@@ -2875,7 +2967,19 @@ async function addCompany(json) {
   if (r) { comp.addName = comp.addUrl = ""; showCompany(r.saved); }
 }
 
+// Unsaved edits to a company's settings survive the screen's refresh.
+$("#companies-panel").addEventListener("input", (e) => {
+  if (e.target.id === "co-json" && comp.name) comp.draft = { name: comp.name, json: e.target.value };
+});
+
 $("#companies-panel").addEventListener("click", async (e) => {
+  const job = e.target.closest(".job-link");
+  if (job) {
+    // A job from the run log opens over this screen; closing it comes back here.
+    $("#drawer").classList.add("over");
+    openDrawer(job.dataset.key);
+    return;
+  }
   const t = e.target.closest("[data-act]");
   const act = t?.dataset.act;
   const row = e.target.closest("tr.co-row");
@@ -2885,6 +2989,7 @@ $("#companies-panel").addEventListener("click", async (e) => {
   if (act === "close-companies") closeCompanies();
   if (act === "co-back") { comp.view = "list"; comp.draft = null; renderCompanyList(); }
   if (act === "co-add") showAddCompany();
+  if (act === "co-run-open") await toggleRun(Number(t.dataset.id));
   if (act === "co-platform") { const v = "p:" + t.dataset.p; comp.show = comp.show === v ? "all" : v; renderCompanyList(); }
   if (act === "co-run" && c) await companyCall("api/companies/run", { name: c.name }, `Checking “${c.company}” within a minute. Its results show here when it's done.`);
   if (act === "co-jobs" && c) {
@@ -2981,6 +3086,7 @@ document.addEventListener("keydown", (e) => {
   if (e.key === "Escape") {
     if (!multi.querySelector(".multi-menu").hidden) multi.querySelector(".multi-menu").hidden = true;
     else if (!$("#modal").hidden) closeModal();
+    else if (!$("#drawer").hidden && $("#drawer").classList.contains("over")) closeDrawer();
     else if (!$("#profile").hidden) closeProfile();
     else if (!$("#automation").hidden) closeAutomation();
     else if (!$("#settings").hidden) closeSettings();

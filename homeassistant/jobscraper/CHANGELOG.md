@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.0.10
+
+- A **run log** on each company's page: every check with what it found and how many were new, or its error. Select
+  a run for the new jobs it found, or, for a failed run, what it tried: each request and answer, retries and waits,
+  bot checks, pages read and the error.
+- Unsaved changes to a company's settings are no longer lost when the Companies screen refreshes.
+
 ## 1.0.9
 
 - Works on a phone: on an iPhone (or any narrow screen) jobs are cards, *Sort & filter* opens the column sorts and

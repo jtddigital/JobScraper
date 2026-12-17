@@ -545,6 +545,30 @@ a.btn { text-decoration: none; display: inline-flex; align-items: center; }
 .co-actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0; }
 .co-trial { margin-top: 8px; }
 
+/* A company's run log */
+.drawer.over { z-index: 12; }
+.run-log { list-style: none; margin: 4px 0 0; padding: 0; border: 1px solid var(--border); border-radius: var(--radius); max-height: 520px; overflow-y: auto; }
+.run { border-bottom: 1px solid var(--border); }
+.run:last-child { border-bottom: none; }
+.run-row {
+  display: grid; grid-template-columns: auto 128px 1fr auto; gap: 10px; align-items: baseline; width: 100%;
+  padding: 8px 12px; background: none; border: none; text-align: left; cursor: pointer; font-size: 13.5px;
+}
+.run-row:hover, .run.open .run-row { background: var(--surface-2); }
+.run-row .dot { align-self: center; }
+.run-when { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.run-what { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.run-err { color: var(--danger); }
+.run-ms { font-size: 12.5px; font-variant-numeric: tabular-nums; }
+.run-detail { padding: 4px 14px 12px 31px; background: var(--surface-2); }
+.run-detail .callout { margin: 6px 0 8px; overflow-wrap: anywhere; }
+.run-jobs { margin: 6px 0; padding-left: 18px; }
+.run-jobs li { margin: 3px 0; }
+.run-jobs .job-link { font-weight: 500; }
+.run-jobs .badge { margin-left: 4px; }
+.run-steps summary { cursor: pointer; color: var(--accent); font-size: 13px; margin-top: 6px; }
+.run-steps .log { max-height: 340px; }
+
 /* Phones (an iPhone 17 Pro Max is 440 px wide) and narrow windows: one column, cards instead of table rows, page scrolling */
 .phone-only { display: none; }
 @media (max-width: 760px) {
@@ -668,6 +692,10 @@ a.btn { text-decoration: none; display: inline-flex; align-items: center; }
   .co-table th { position: static; }
   .co-cards { grid-template-columns: repeat(2, 1fr); }
   .co-grid { grid-template-columns: 1fr; }
+  .run-row { grid-template-columns: auto 1fr auto; row-gap: 2px; padding: 10px; }
+  .run-what { grid-column: 2 / -1; white-space: normal; }
+  .run-ms { grid-row: 1; grid-column: 3; }
+  .run-detail { padding: 4px 10px 12px; }
 
   /* Dialogs */
   .modal { padding: calc(10px + env(safe-area-inset-top)) 10px calc(10px + env(safe-area-inset-bottom)); align-items: end; }

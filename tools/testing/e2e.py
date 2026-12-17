@@ -842,6 +842,21 @@ def cmd_companies(scratch):
         st, r = http("/api/companies/run", {"name": "Bad Preset Co"})
         check(st == 400, "a company with broken settings can't be run")
 
+        # The run log: a successful run lists the jobs it added and its steps; a failed run its error and what it tried.
+        runs = http("/api/companies/runs?name=" + urllib.parse.quote("Fake Co"))[1]["runs"]
+        check(len(runs) >= 1 and runs[0]["ok"] and runs[0]["found"] > 0, f"run log: Fake Co's run recorded ({runs[:1]})")
+        st, d = http(f"/api/companies/runs/{runs[0]['id']}")
+        check(st == 200 and len(d["jobs"]) == runs[0]["added"] and runs[0]["added"] > 0 and all(j["key"] and j["title"] for j in d["jobs"]),
+              f"run log: the run's new jobs ({runs[0]['added']} added, {len(d.get('jobs', []))} shown)")
+        check("GET " in (d["log"] or "") and "Done:" in d["log"], "run log: a successful run's steps")
+        runs = http("/api/companies/runs?name=" + urllib.parse.quote("Down Co"))[1]["runs"]
+        check(len(runs) >= 1 and not runs[0]["ok"] and "500" in (runs[0]["error"] or ""), f"run log: Down Co's failure recorded ({runs[:1]})")
+        st, d = http(f"/api/companies/runs/{runs[0]['id']}")
+        check(st == 200 and not d["jobs"] and "→ 500" in (d["log"] or "") and "try 2 of" in d["log"] and "Failed:" in d["log"],
+              "run log: a failed run's requests, retries and error")
+        st, d = http("/api/companies/runs/999999")
+        check(st == 404, "run log: a run no longer kept")
+
         # Trying settings saves nothing.
         st, t = http("/api/companies/test", {"json": json.dumps(site("Anything", "/site/jobs.json"))})
         check(st == 200 and t["ok"] and t["jobs"] > 0 and t["sample"], f"trial scrape ({t.get('jobs')} jobs)")
