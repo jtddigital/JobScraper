@@ -314,12 +314,17 @@ few as it can:
 * *Quick checks* (`pagination.quickPages`, `fullEveryHours`): routine checks of a big list read only its first pages, and
   the whole list (which is also when jobs taken down are noticed) is read every `fullEveryHours`. With
   `pagination.newestFirst` (a list sorted newest first), a quick check stops at the first page with nothing new, usually
-  page 1. Workday, SuccessFactors (sorted newest first) and Oracle work this way, with a whole read every 3 days.
+  page 1. Workday and Oracle work this way, with a whole read every 3 days.
 * A page with fewer jobs than a full page is the last one (`pagination.shortPageEnds`, automatic when the request asks
   for `${pageSize}` jobs), so no request is made just to find an empty page.
 * Exact posting dates looked up job by job (`detail`) stop at 25 a check (`detail.maxPerRun`); a new company's first
   check records the rest with what its list says.
 * Big lists that can't stop early (Eightfold, Phenom, Radancy, AbbVie) are read once a day.
+* Platforms read through their fullest endpoint: SuccessFactors through its job feed (`/googlefeed.xml`, every job in
+  one request), Oracle 200 jobs a request, Radancy 500.
+* *Not changed* answers: a list read in one request (Greenhouse, Lever, Ashby, Teamtailor, SuccessFactors…) is asked
+  whether it changed since the last check (its `ETag`, sent as `If-None-Match`). A "not changed" answer (HTTP 304) is
+  tiny and skips the check's work; the whole list is still read at least once a day.
 
 ### 2. A new ATS: add a preset
 

@@ -19,7 +19,7 @@ lock = threading.Lock()
 received = []
 dropped = set()
 calls = {"site": int(sys.argv[2]) if len(sys.argv) > 2 else 0, "claude": 0, "titles": 0, "models": 0, "postings": 0, "refused": 0,
-         "analyses": 0, "last_posting": None, "company_lookups": 0, "cf": 0, "templates": 0}
+         "analyses": 0, "last_posting": None, "company_lookups": 0, "cf": 0, "templates": 0, "steady": 0, "steady304": 0}
 blocked = {"on": False}
 seen_keys = {"messages": None, "models": None}  # sha256 of the last API key seen, never the key itself
 TITLES = ["Senior IT Systems Engineer", "Validation Manager", "Lab Technician", "Veeva Vault Administrator",
@@ -109,6 +109,25 @@ class Handler(BaseHTTPRequestHandler):
             with lock:
                 calls["cf"] += 1
             return self.send(429, b"<html><head><title>Just a moment...</title></head><body><script>window._cf_chl_opt={}</script></body></html>", "text/html")
+        if self.path.startswith("/site/steady"):
+            # A listing that doesn't change, with a version tag: "not changed" (304) when asked with that tag.
+            with lock:
+                calls["steady"] += 1
+                if self.headers.get("If-None-Match") == '"steady-1"':
+                    calls["steady304"] += 1
+                    self.send_response(304)
+                    self.send_header("ETag", '"steady-1"')
+                    self.end_headers()
+                    return
+            body = json.dumps({"jobs": [{"id": "s1", "title": "Steady Job One", "location": "Remote", "url": "https://fake-careers.example/s1"},
+                                        {"id": "s2", "title": "Steady Job Two", "location": "Remote", "url": "https://fake-careers.example/s2"}]}).encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("ETag", '"steady-1"')
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            return
         if self.path.startswith("/site/empty"):
             return self.send(200, {"jobs": []})  # a company with no openings right now
         if self.path.startswith("/site/broken"):

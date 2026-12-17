@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.0.19
+
+- SuccessFactors companies are read through their job feed: every job in one request (Boehringer Ingelheim: 1 request
+  instead of about 36), and the whole list every check, so jobs taken down are noticed sooner. The feed also lists
+  jobs posted in other languages, which the site's English search page left out.
+- Oracle reads 200 jobs a request (was 25); Radancy 500 (was 100).
+- Lists read in one request (Greenhouse, Lever, Ashby, Teamtailor, SuccessFactors…) ask the site whether anything
+  changed since the last check. A "not changed" answer is tiny (Ashby's full answer is about 14 MB, Lever's 6 MB) and
+  skips the check's work; the whole list is still read at least once a day.
+
 ## 1.0.18
 
 - About half the requests to career sites, so they refuse JobScraper less often:

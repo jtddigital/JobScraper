@@ -37,6 +37,31 @@ public sealed class SiteHealth(JobDb db, ILogger<SiteHealth> logger)
         Write(site, "INSERT INTO site_status(site, last_full_utc) VALUES($s, $now) ON CONFLICT(site) DO UPDATE SET last_full_utc = $now",
             ("$now", JobDb.Stamp(DateTime.UtcNow)));
 
+    /// <summary>The version tag saved for this listing URL, or null.</summary>
+    public string? ETag(string site, string url)
+    {
+        using var c = db.Open();
+        using var cmd = JobDb.Command(c, "SELECT etag, etag_url FROM site_status WHERE site = $s", null, ("$s", site));
+        using var r = cmd.ExecuteReader();
+        return r.Read() && !r.IsDBNull(0) && JobDb.Str(r, 1) == url ? r.GetString(0) : null;
+    }
+
+    public void SaveETag(string site, string url, string? etag) =>
+        Write(site, "INSERT INTO site_status(site, etag, etag_url) VALUES($s, $e, $u) ON CONFLICT(site) DO UPDATE SET etag = $e, etag_url = $u",
+            ("$e", etag), ("$u", etag is null ? null : url));
+
+    /// <summary>A check the site answered "not changed": the last counts stand. Returns them (found, listed).</summary>
+    public (int Found, int Listed) Unchanged(string site, int ms)
+    {
+        var now = JobDb.Stamp(DateTime.UtcNow);
+        Write(site, "UPDATE site_status SET last_run_utc = $now, last_ok_utc = $now, ms = $ms, added = 0, failures = 0 WHERE site = $s",
+            ("$now", now), ("$ms", ms));
+        using var c = db.Open();
+        using var cmd = JobDb.Command(c, "SELECT found, listed FROM site_status WHERE site = $s", null, ("$s", site));
+        using var r = cmd.ExecuteReader();
+        return r.Read() ? (JobDb.Int(r, 0) ?? 0, JobDb.Int(r, 1) ?? 0) : (0, 0);
+    }
+
     public DateTime? LastFull(string site)
     {
         using var c = db.Open();

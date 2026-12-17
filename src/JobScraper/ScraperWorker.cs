@@ -135,7 +135,25 @@ public sealed class ScraperWorker(
 
             // The jobs already in the list: a quick check of a newest-first listing stops at a page with none new.
             var known = store.Known(site.Name);
-            var scrape = await scraper.ScrapeFullAsync(site, ct, quick ? known.Contains : null);
+
+            // A one-request listing read in full within the last day: ask the site whether it changed since (ETag).
+            SiteScraper.ListingVersion? version = null;
+            if (SiteScraper.IsSingleRequest(site))
+            {
+                var fresh24h = health.LastFull(site.Name) is { } lf && DateTime.UtcNow - lf < TimeSpan.FromHours(24);
+                version = new SiteScraper.ListingVersion { IfNoneMatch = fresh24h ? health.ETag(site.Name, site.Request.Url) : null };
+            }
+            var scrape = await scraper.ScrapeFullAsync(site, ct, quick ? known.Contains : null, version);
+            if (scrape.Unchanged)
+            {
+                var ms = (int)(DateTime.UtcNow - started).TotalMilliseconds;
+                var (found0, listed0) = health.Unchanged(site.Name, ms);
+                log.Add($"Done: not changed since the last check ({found0} jobs)");
+                health.Record(site.Name, started, DateTime.UtcNow, true, found0, listed0, 0, true, null, log.ToString());
+                logger.LogInformation("{Site}: not changed since the last check ({Ms} ms)", site.Name, ms);
+                status.Polled(site.Name, 0);
+                return;
+            }
             var listingComplete = quick || scrape.Complete; // a quick check stops early by design
             var jobs = scrape.Jobs;
 
@@ -160,6 +178,7 @@ public sealed class ScraperWorker(
                 site.Name, jobs.Count, added, (int)(DateTime.UtcNow - started).TotalMilliseconds);
             health.Succeeded(site.Name, jobs.Count, scrape.Listed.Count, added, listingComplete, (int)(DateTime.UtcNow - started).TotalMilliseconds);
             if (!quick) health.MarkFull(site.Name);
+            if (version is not null) health.SaveETag(site.Name, site.Request.Url, version.ETag);
             log.Add($"Done: {jobs.Count} jobs, {added} new");
             health.Record(site.Name, started, DateTime.UtcNow, true, jobs.Count, scrape.Listed.Count, added, listingComplete, null, log.ToString());
             if (jobs.Count == 0)
