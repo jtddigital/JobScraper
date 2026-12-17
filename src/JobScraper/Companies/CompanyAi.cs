@@ -62,6 +62,87 @@ public sealed class CompanyAi(AiSettings settings, AnthropicCredentials credenti
 
     public sealed record Result(CompanyLookup Lookup, List<CheckedCandidate> Candidates, double? CostUsd, string Model);
 
+    // ---------- settings for a page without a known job platform ----------
+
+    private const string TemplatePrompt = """
+        You write a site template for JobScraper, a program that reads a company's job openings from its careers page.
+        No known job platform was found on this page. Work out from the material below where its job list comes from,
+        and write a template that reads it. Use only what you see; never invent URLs.
+
+        A template is a JSON object (leave out "name" and "company"; they're added):
+        - "type": "html" (CSS selectors), "json" (a JSON API), "xml" (RSS/XML feed) or "js" (a JavaScript value written
+          into the page's script, read like JSON: unquoted keys and trailing commas are fine).
+        - "request": { "url": "..." } (and "method": "POST" with "body" for a POST API).
+        - "contentRegex": optional; its first group is what gets parsed (for "js": the array/object literal in a script).
+        - "items": json/xml/js: a path to the list ("$" for the root, "data.jobs"); html: a CSS selector, one element per job.
+        - "fields": "title" (required), and "id" or "url" (one is required to tell jobs apart), optionally "location",
+          "department", "posted". Each is a path (json/xml/js: "a.b", "a[0].b", "a|b" for the first that has a value; html:
+          a CSS selector inside the item, "" for the item itself), or an object { "path": ..., "attr": "href" (html),
+          "regex": "first group is kept", "format": "https://example.com{0}", "transform": "date" }.
+        - "pagination": only if the list is split into pages: { "pageSize": 20, "maxPages": 10 } with ${page} or ${offset}
+          in the URL.
+        Relative links in html "href" attributes are made absolute automatically.
+
+        If the page lists no jobs right now but you can see where they'd be (an empty list, an empty array in a script),
+        still write the template. If the jobs can't be read without a browser (they only appear after the page's own
+        scripts fetch them from somewhere not shown), say so and leave the template empty.
+        """;
+
+    private static readonly Dictionary<string, JsonElement> TemplateSchema = JsonSerializer.Deserialize<Dictionary<string, JsonElement>>("""
+        {
+          "type": "object",
+          "properties": {
+            "possible": { "type": "boolean" },
+            "explanation": { "type": "string", "description": "Where the jobs come from, in one or two plain sentences for the user." },
+            "template": { "type": "string", "description": "The template as JSON text, or empty." }
+          },
+          "required": ["possible", "explanation", "template"],
+          "additionalProperties": false
+        }
+        """)!;
+
+    public sealed record TemplateAnswer(bool Possible, string Explanation, string Template);
+
+    /// <summary>
+    /// Asks Claude for site settings that read a page's jobs (one request, no tools). <paramref name="tried"/> is an earlier
+    /// answer and what went wrong with it, for a second try.
+    /// </summary>
+    public async Task<(TemplateAnswer Answer, double? CostUsd)> WriteTemplateAsync(string material, string? tried, CancellationToken ct)
+    {
+        if (credentials.Resolve().Key is null) throw new CompanyException("Add your Anthropic API key in Settings first.");
+        var model = settings.Current.Model;
+        var text = material + (tried is null ? "" : $"\n\nAn earlier template didn't work:\n{tried}\nWrite a corrected one.");
+        var parameters = new MessageCreateParams
+        {
+            Model = model, MaxTokens = 8000,
+            System = new List<BetaTextBlockParam> { new() { Text = TemplatePrompt } },
+            Messages = [new BetaUserMessageParam { Content = new List<BetaContentBlockParam> { new BetaTextBlockParam { Text = text } } }],
+            OutputConfig = new BetaOutputConfig { Effort = Effort.Medium, Format = new BetaJsonOutputFormat { Schema = TemplateSchema } },
+        };
+        BetaMessage message;
+        try
+        {
+            message = await credentials.Client().Beta.Messages.Create(parameters, cancellationToken: ct);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            logger.LogWarning("Writing settings with AI failed: {Error}", ex.Message);
+            throw new CompanyException($"Claude couldn't be reached: {ex.Message}");
+        }
+        var cost = AiUsage.Cost(model, message.Usage.InputTokens, message.Usage.OutputTokens, message.Usage.CacheReadInputTokens ?? 0,
+            message.Usage.CacheCreationInputTokens ?? 0);
+        if (message.StopReason == "refusal") throw new CompanyException("Claude declined this request.");
+        var json = string.Concat(message.Content.Select(b => b.TryPickText(out var t) ? t.Text : ""));
+        try
+        {
+            return (JsonSerializer.Deserialize<TemplateAnswer>(json, Json) ?? throw new JsonException("empty"), cost);
+        }
+        catch (JsonException)
+        {
+            throw new CompanyException("Claude's answer couldn't be read. Try again.");
+        }
+    }
+
     public async Task<Result> FindAsync(string company, string? hint, CancellationToken ct)
     {
         if (credentials.Resolve().Key is null) throw new CompanyException("Add your Anthropic API key in Settings first.");

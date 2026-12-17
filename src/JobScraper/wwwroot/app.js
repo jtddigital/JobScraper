@@ -2932,37 +2932,81 @@ function renderAddCompany() {
     <p><button type="button" class="link" data-act="co-back">‹ All companies</button></p>
     <h3 style="margin:0 0 8px">Add a company</h3>
     <div class="co-grid">
-      <label class="field"><span>Company name</span><input type="text" id="co-name" maxlength="100" autocomplete="off" value="${esc(comp.addName ?? "")}"></label>
-      <label class="field"><span>Careers page or job board URL <span class="muted">(optional)</span></span>
-        <input type="url" id="co-url" autocomplete="off" placeholder="https://boards.greenhouse.io/acme" value="${esc(comp.addUrl ?? "")}"></label>
+      <label class="field"><span>Careers page or job board URL</span>
+        <input type="url" id="co-url" autocomplete="off" placeholder="https://acme.com/careers" value="${esc(comp.addUrl ?? "")}"></label>
+      <label class="field"><span>Company name <span class="muted">(optional with a URL: taken from the page)</span></span>
+        <input type="text" id="co-name" maxlength="100" autocomplete="off" value="${esc(comp.addName ?? "")}"></label>
     </div>
+    <label class="inline-check small"><input type="checkbox" id="co-use-ai"${comp.useAi === false ? "" : " checked"}>
+      If no known job platform works, have Claude work out how to read the page (one request, usually a few cents)</label>
     <div class="co-actions">
-      <button type="button" class="btn primary" data-act="co-find"${comp.busy ? " disabled" : ""}>Find the job board</button>
-      <button type="button" class="btn" data-act="co-find-ai"${comp.busy ? " disabled" : ""}>Find with AI</button>
-      <button type="button" class="btn ghost" data-act="co-hand">Set it up by hand</button>
+      <button type="button" class="btn primary" data-act="co-diagnose" data-add="1"${comp.busy ? " disabled" : ""}>Diagnose and add</button>
+      <button type="button" class="btn" data-act="co-diagnose" data-add="0"${comp.busy ? " disabled" : ""}>Just diagnose</button>
     </div>
-    <p class="muted small"><b>Find the job board</b> (free) recognizes a job board's URL, reads a careers page for links to its job board,
-      or tries the company's name on Greenhouse, Lever and Ashby. <b>Find with AI</b> has Claude search the web for the company's careers page
-      and job board (one request with web search, usually a few cents, using the model in Settings). Either way, every
-      board found is tried before you add it.</p>
+    <p class="muted small"><b>Diagnose and add</b> looks into the careers page: what it's built with, the job board it embeds or
+      links to (Greenhouse, Workday, Paylocity, iCIMS…), where a script sends it, and things like jobs shown only after cookies are
+      accepted. Each board found is tried; the company is added when one works, came from the company's own page and lists jobs,
+      and isn't set up already. Otherwise you choose below. With no known platform, Claude can write settings from the page,
+      tried the same way.</p>
+    <p class="muted small">No careers page? <button type="button" class="link inline" data-act="co-find"${comp.busy ? " disabled" : ""}>Guess from the name</button>
+      (tries it as a Greenhouse, Lever and Ashby board, free) ·
+      <button type="button" class="link inline" data-act="co-find-ai"${comp.busy ? " disabled" : ""}>Find with AI</button>
+      (Claude searches the web for the job board, a few cents) ·
+      <button type="button" class="link inline" data-act="co-hand">Set it up by hand</button></p>
     <div id="co-found">${f ? foundHtml(f) : ""}</div>
     <div id="co-handbox">${comp.hand ? handHtml(presets) : ""}</div>`;
 }
 
-function foundHtml(f) {
+// A diagnosis: the verdict, what was looked at, notes about the page, then each way found (with its evidence and trial).
+function diagnosisHtml(f) {
+  const cls = { added: "", ready: "", exists: "", choose: " warn", none: " warn" }[f.outcome] ?? "";
+  const open = f.added ? ` <button type="button" class="link inline" data-act="co-open" data-name="${esc(f.added)}">Open its page</button>` : "";
+  return `<div class="callout${cls}"><b>${esc(f.verdict)}</b>${open}
+      ${f.aiCostUsd != null ? `<div class="muted small">Claude: ${esc(dollars(f.aiCostUsd) || "under $0.01")}</div>` : ""}</div>
+    <section class="section"><h3>What was looked at</h3><ol class="co-steps">${f.steps.map((s) => `<li>${esc(s)}</li>`).join("")}</ol></section>
+    ${f.notes.length ? `<section class="section"><h3>About the page</h3><ul class="co-steps">${f.notes.map((n) => `<li>${esc(n)}</li>`).join("")}</ul></section>` : ""}
+    ${f.candidates.length ? `<section class="section"><h3>Ways to read its jobs</h3>${foundHtml(f, true)}</section>` : ""}`;
+}
+
+async function diagnose(add) {
+  readAddInputs();
+  if (!comp.addUrl) { toast("Enter the address of the company's careers page.", true); $("#co-url").focus(); return; }
+  comp.useAi = $("#co-use-ai")?.checked ?? true;
+  comp.busy = true;
+  comp.found = { pending: "Looking into the page, trying what's found…" + (comp.useAi ? " (with Claude, if needed, up to a couple of minutes)" : "") };
+  renderAddCompany();
+  try {
+    const r = await api("api/companies/diagnose", { url: comp.addUrl, company: comp.addName, useAi: comp.useAi, add });
+    comp.found = { ...r, diag: true };
+    if (!comp.addName) { comp.addName = r.company; comp.nameAuto = true; } // cleared again when the URL changes
+    if (r.added) { toast(`Added “${r.added}”.`); loadCompanies(); }
+  } catch (e) {
+    comp.found = null;
+    toast(e.message, true);
+  } finally {
+    comp.busy = false;
+    if (comp.view === "add") renderAddCompany();
+  }
+}
+
+function foundHtml(f, inDiagnosis = false) {
   if (f.pending) return `<p class="muted">${esc(f.pending)}</p>`;
+  if (f.diag && !inDiagnosis) return diagnosisHtml(f);
   const ai = f.ai ? `<div class="callout small">${f.careersUrl ? `Careers page: <a href="${esc(f.careersUrl)}" target="_blank" rel="noopener">${esc(f.careersUrl)}</a><br>` : ""}
     ${f.boards?.length ? `Claude found: ${f.boards.map((b) => `${esc(b.platform)} <span class="muted">(${esc(b.url)})</span>`).join("; ")}<br>` : ""}
     ${f.notes ? `${esc(f.notes)}<br>` : ""}<span class="muted">Cost: ${esc(dollars(f.costUsd) || "unknown")} (${esc(f.model)})</span></div>` : "";
   if (!f.candidates.length) return ai + `<div class="callout warn">No job board found. Paste the URL of the page that lists the jobs and try again, or set it up by hand.</div>`;
   return ai + `<ul class="co-cands">${f.candidates.map((c, i) => {
-    const vars = Object.entries(c.vars).map(([k, v]) => `${esc(k)}: <code>${esc(v)}</code>`).join(", ");
+    const vars = c.source === "ai-template" ? "settings written from the page" : Object.entries(c.vars).map(([k, v]) => `${esc(k)}: <code>${esc(v)}</code>`).join(", ");
     const good = c.trial.ok && c.trial.jobs > 0;
+    const how = c.evidence ?? { url: "from the URL", page: "linked from the page", guess: "guessed from the name", ai: "found by Claude" }[c.source] ?? c.source;
     return `<li class="co-cand${good ? " ok" : ""}">
-      <b>${esc(platformName(c.preset))}</b> · ${vars}
-      <span class="muted small">· ${{ url: "from the URL", page: "linked from the page", guess: "guessed from the name", ai: "found by Claude" }[c.source] ?? esc(c.source)}</span>
+      <b>${esc(c.source === "ai-template" ? "Custom settings" : platformName(c.preset))}</b> · ${vars}
+      <div class="muted small">${esc(how)}</div>
+      ${c.alreadyAs ? `<div class="callout small">Already set up as <button type="button" class="link inline" data-act="co-open" data-name="${esc(c.alreadyAs)}">${esc(c.alreadyAs)}</button>.</div>` : ""}
       ${trialHtml(c.trial)}
-      <div class="co-actions"><button type="button" class="btn sm${good ? " primary" : ""}" data-act="co-add-cand" data-i="${i}"${c.trial.ok ? "" : " disabled"}>Add this</button>
+      ${c.source === "ai-template" ? `<details><summary class="small">The settings</summary><pre class="co-json small">${esc(c.json)}</pre></details>` : ""}
+      <div class="co-actions"><button type="button" class="btn sm${good && !c.alreadyAs ? " primary" : ""}" data-act="co-add-cand" data-i="${i}"${c.trial.ok && !c.alreadyAs && !(f.added) ? "" : " disabled"}>Add this</button>
         <button type="button" class="btn ghost sm" data-act="co-edit-cand" data-i="${i}">Adjust by hand</button></div>
       ${c.source === "guess" && good ? `<p class="muted small">A guessed name can belong to another company with the same name: check the jobs above are theirs.</p>` : ""}
     </li>`;
@@ -3088,13 +3132,18 @@ $("#companies-panel").addEventListener("click", async (e) => {
     try { comp.trial = await api("api/companies/test", { json: $("#co-json").value }); } catch (err) { comp.trial = { ok: false, error: err.message }; }
     if (comp.view === "detail") $("#co-trial").innerHTML = trialHtml(comp.trial);
   }
+  if (act === "co-diagnose") diagnose(t.dataset.add === "1");
+  if (act === "co-open") { comp.view = "detail"; comp.name = t.dataset.name; await loadCompanies(); }
   if (act === "co-find") findBoard(false);
   if (act === "co-find-ai") findBoard(true);
   if (act === "co-add-cand") await addCompany(comp.found.candidates[Number(t.dataset.i)].json);
   if (act === "co-edit-cand" || act === "co-hand") {
     readAddInputs();
     const cand = act === "co-edit-cand" ? comp.found.candidates[Number(t.dataset.i)] : null;
-    comp.hand = { preset: cand?.preset ?? comp.data?.presets[0]?.name ?? "__json", vars: { ...(cand?.vars ?? {}) }, json: null, trial: null };
+    const known = cand && (comp.data?.presets ?? []).some((p) => p.name === cand.preset);
+    comp.hand = cand && !known
+      ? { preset: "__json", vars: {}, json: cand.json, trial: null }
+      : { preset: cand?.preset ?? comp.data?.presets[0]?.name ?? "__json", vars: { ...(cand?.vars ?? {}) }, json: null, trial: null };
     renderAddCompany();
     $("#co-handbox").scrollIntoView({ behavior: "smooth", block: "start" });
   }
@@ -3111,7 +3160,7 @@ $("#companies-panel").addEventListener("click", async (e) => {
 $("#companies-panel").addEventListener("keydown", (e) => {
   const row = e.target.closest("tr.co-row");
   if (row && e.key === "Enter") showCompany(row.dataset.name);
-  if (e.target.id === "co-name" && e.key === "Enter") findBoard(false);
+  if ((e.target.id === "co-url" || e.target.id === "co-name") && e.key === "Enter") { if ($("#co-url").value.trim()) diagnose(true); else findBoard(false); }
 });
 
 $("#companies-panel").addEventListener("input", (e) => {
@@ -3126,6 +3175,8 @@ $("#companies-panel").addEventListener("input", (e) => {
     $("#co-hand-json").value = handJson();
   }
   if (e.target.id === "co-hand-json") comp.hand.json = e.target.value;
+  if (e.target.id === "co-url" && comp.nameAuto) { $("#co-name").value = ""; comp.nameAuto = false; }
+  if (e.target.id === "co-name") comp.nameAuto = false;
   if (e.target.id === "co-name" || e.target.id === "co-url") readAddInputs();
 });
 

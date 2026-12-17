@@ -996,6 +996,47 @@ def cmd_botcheck(scratch):
         db.close()
 
 
+def cmd_diagnose(scratch):
+    """Diagnose and add: a careers page with no job platform, read through settings (fake) Claude writes; added when clear."""
+    sites = os.path.join(scratch, "diag-sites")
+    shutil.rmtree(sites, ignore_errors=True)
+    os.makedirs(sites)
+    fakes = start_fakes()
+    p = start_app(scratch, sites=sites)
+    try:
+        st, r = http("/api/companies/diagnose", {"url": f"{FAKE}/careers-hub/acme", "useAi": True, "add": True})
+        check(st == 200 and r["outcome"] == "added" and r["added"] == "Acme Bio", f"added, named from the page ({st} {r.get('outcome')} {r.get('added')} {r.get('verdict') or r})")
+        check(r.get("builder") == "HubSpot" and any("No known job platform" in s for s in r["steps"]), f"the steps say what was found ({r.get('steps')})")
+        check(any("list of 2 entries" in n for n in r["notes"]), f"the notes mention the list in the page's code ({r.get('notes')})")
+        c = r["candidates"][0] if r.get("candidates") else {}
+        check(c.get("source") == "ai-template" and c["trial"]["ok"] and c["trial"]["jobs"] == 2, f"Claude's settings were tried: {c.get('trial')}")
+        check(r.get("aiCostUsd") and r["aiCostUsd"] > 0, "the cost is shown")
+        co = next((x for x in http("/api/companies")[1]["companies"] if x["name"] == "Acme Bio"), None)
+        check(co is not None and co["source"] == "app" and co["runRequested"], "the company is set up and checked right away")
+        got = wait_for(lambda: (x := next((y for y in http("/api/companies")[1]["companies"] if y["name"] == "Acme Bio"), None)) and x["run"] and x, 60, "Acme Bio checked")
+        check(bool(got) and got["run"]["found"] == 2, "its check finds the jobs")
+
+        st, r = http("/api/companies/diagnose", {"url": f"{FAKE}/careers-hub/acme", "useAi": True, "add": True})
+        check(st == 200 and r["outcome"] == "exists" and not r["added"] and r["candidates"][0]["alreadyAs"] == "Acme Bio", f"not added twice ({r.get('outcome')}: {r.get('verdict')})")
+
+        st, r = http("/api/companies/diagnose", {"url": f"{FAKE}/careers-hub/empty", "useAi": True, "add": True})
+        check(st == 200 and r["outcome"] == "choose" and not r["added"] and r["candidates"][0]["trial"]["ok"] and r["candidates"][0]["trial"]["jobs"] == 0,
+              f"a list with no jobs isn't added without asking ({r.get('outcome')}: {r.get('verdict')})")
+
+        before = http("/received", base=FAKE)[1]["calls"]["templates"]
+        st, r = http("/api/companies/diagnose", {"url": f"{FAKE}/careers-hub/globex", "useAi": False, "add": True})
+        check(st == 200 and r["outcome"] == "none" and any("turned off" in s for s in r["steps"])
+              and http("/received", base=FAKE)[1]["calls"]["templates"] == before, f"without AI, Claude isn't asked ({r.get('outcome')})")
+        st, r = http("/api/companies/diagnose", {"url": "not a url at all", "add": True})
+        check(st in (200, 400), "a bad address doesn't break it")
+        st, r = http("/api/companies/diagnose", {"url": f"{FAKE}/nothing-here", "add": True})
+        check(st == 200 and r["outcome"] == "none" and any("Couldn't read" in s for s in r["steps"]), f"a page that can't be read is reported ({r.get('steps')})")
+        http("/api/companies/delete", {"name": "Acme Bio"})  # leave the scratch copy as it was for later commands
+    finally:
+        stop(p)
+        stop(fakes)
+
+
 if __name__ == "__main__":
     what, scratch = sys.argv[1], os.path.abspath(sys.argv[2])
     os.makedirs(scratch, exist_ok=True)
@@ -1017,5 +1058,7 @@ if __name__ == "__main__":
         cmd_companies(scratch)
     elif what == "botcheck":
         cmd_botcheck(scratch)
+    elif what == "diagnose":
+        cmd_diagnose(scratch)
     print("FAILED: " + "; ".join(failures) if failures else "all checks passed")
     sys.exit(1 if failures else 0)

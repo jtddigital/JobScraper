@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.0.17
+
+- *Diagnose and add* on the Companies screen: paste a careers page's address and JobScraper looks into it step by step
+  (what it's built with, the job board it embeds or links to, where a script sends it, jobs shown only after cookies,
+  "no openings", job data written into the page), tries what it finds, says if it's already set up, and adds the
+  company when the answer is clear. When no known job platform works, Claude can write settings from the page (a few
+  cents), tried the same way. *Just diagnose* does it without adding. The company's name is taken from the page.
+
 ## 1.0.16
 
 - Added Elevar Therapeutics (its careers page embeds a Paylocity job board).
