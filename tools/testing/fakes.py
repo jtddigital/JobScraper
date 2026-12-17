@@ -19,7 +19,7 @@ lock = threading.Lock()
 received = []
 dropped = set()
 calls = {"site": int(sys.argv[2]) if len(sys.argv) > 2 else 0, "claude": 0, "titles": 0, "models": 0, "postings": 0, "refused": 0,
-         "analyses": 0, "last_posting": None, "company_lookups": 0, "cf": 0}
+         "analyses": 0, "last_posting": None, "company_lookups": 0, "cf": 0, "templates": 0}
 blocked = {"on": False}
 seen_keys = {"messages": None, "models": None}  # sha256 of the last API key seen, never the key itself
 TITLES = ["Senior IT Systems Engineer", "Validation Manager", "Lab Technician", "Veeva Vault Administrator",
@@ -88,6 +88,16 @@ class Handler(BaseHTTPRequestHandler):
             jobs = [{"id": f"fake-{i}", "title": TITLES[i % len(TITLES)] + (f" {i // len(TITLES) + 1}" if i >= len(TITLES) else ""),
                      "location": "Remote", "url": f"{base}{i}"} for i in range(n) if i not in dropped]
             return self.send(200, {"jobs": jobs})
+        if self.path.startswith("/careers-hub/"):
+            # A HubSpot careers page with no job platform: its jobs are written into a List.js script (like Isto Biologics).
+            name = self.path.split("/")[2].split("?")[0]
+            host = self.headers.get("Host")
+            jobs = [] if name == "empty" else [("Lab Scientist", "Boston, MA", 1), ("QA Specialist", "Cambridge, MA", 2)]
+            items = ",".join(f'{{ intro_label: "Science", title: "{t}", desc: "<p><span>{loc}<\\/span><\\/p>", '
+                             f'listing__item: "<a href=\\"http:\\/\\/{host}\\/careers-hub\\/job-{n}\\" class=\\"card\\">" }}' for t, loc, n in jobs)
+            html = (f"<html><head><title>Careers | {name.title()} Bio</title><script src='/hs/hsstatic/x.js'></script></head><body>"
+                    f"<h1>Join us</h1><div class='listing'></div><script>listing.values['listing_x'] = [ {items} ];</script></body></html>")
+            return self.send(200, html.encode(), "text/html")
         if self.path.startswith("/careers/"):
             # A company's careers page that links to its job board (for the Companies screen's board finder).
             name = self.path.split("/")[2].split("?")[0]
@@ -143,6 +153,24 @@ class Handler(BaseHTTPRequestHandler):
         if self.path.startswith("/v1/messages"):
             req = json.loads(raw)
             texts = [b.get("text", "") for m in req.get("messages", []) for b in (m.get("content") if isinstance(m.get("content"), list) else [])]
+            page = next((t for t in texts if t.startswith("Page to read jobs from:")), None)
+            if page is not None:
+                # Settings written from a page: the List.js list on the fake HubSpot page.
+                url = page.split("\n", 1)[0].split(": ", 1)[1].strip()
+                template = {"type": "js", "request": {"url": url},
+                            "contentRegex": "listing\\.values\\[[^\\]]*\\]\\s*=\\s*(\\[.*?\\])\\s*;\\s*</script>", "items": "$",
+                            "fields": {"title": "title", "department": "intro_label", "location": {"path": "desc", "regex": ">([^<>]+)<"},
+                                       "url": {"path": "listing__item", "regex": "href=\"([^\"]+)\""}}}
+                answer = {"possible": True, "explanation": "The page writes its jobs into a List.js list in a script.", "template": json.dumps(template)}
+                with lock:
+                    calls["claude"] += 1
+                    calls["templates"] += 1
+                return self.send(200, {
+                    "id": "msg_test", "type": "message", "role": "assistant", "model": req.get("model"),
+                    "content": [{"type": "text", "text": json.dumps(answer), "citations": None}],
+                    "stop_reason": "end_turn", "stop_sequence": None,
+                    "usage": {"input_tokens": 6000, "output_tokens": 500, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0},
+                })
             lookup = next((t for t in texts if t.startswith("Company to find:")), None)
             if lookup is not None:
                 # Add a company with AI: the careers page Claude "found" (served above), which links to the job board.

@@ -107,6 +107,7 @@ static void AddServices(IServiceCollection services, IConfiguration config, IHos
     services.AddSingleton<JobScraper.Companies.SiteHealth>();
     services.AddSingleton<JobScraper.Companies.BoardFinder>();
     services.AddSingleton<JobScraper.Companies.CompanyAi>();
+    services.AddSingleton<JobScraper.Companies.CompanyDiagnosis>();
     services.AddSingleton<SiteScraper>();
     services.AddSingleton<ScraperStatus>();
     services.AddSingleton(sp =>

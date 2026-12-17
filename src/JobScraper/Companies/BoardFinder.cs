@@ -7,7 +7,15 @@ using JobScraper.Templates;
 namespace JobScraper.Companies;
 
 /// <summary>A way to scrape a company: a preset and its vars, and where it was found.</summary>
-public sealed record BoardCandidate(string Preset, Dictionary<string, string> Vars, string Source, string? Url);
+/// <summary>A way to scrape a company: a preset and its vars, where it was found (<see cref="Source"/>) and how (<see cref="Evidence"/>).</summary>
+public sealed record BoardCandidate(string Preset, Dictionary<string, string> Vars, string Source, string? Url, string? Evidence = null)
+{
+    /// <summary>For settings written from scratch (no preset): the whole site object.</summary>
+    public System.Text.Json.Nodes.JsonObject? Template { get; init; }
+}
+
+/// <summary>A page as read: where it ended up, its HTTP status, and its HTML (null when it couldn't be read).</summary>
+public sealed record PageRead(Uri? FinalUrl, int? Status, string? Html, string? Error);
 
 /// <summary>What a trial scrape found (nothing is saved).</summary>
 public sealed record TrialResult(bool Ok, int Jobs, bool Complete, string[] Sample, string? Error, int Ms);
@@ -74,18 +82,36 @@ public sealed partial class BoardFinder(SiteScraper scraper, SiteCatalog catalog
     [GeneratedRegex(@"https?:(?://|\\/\\/)(?:[^\s""'<>()\\]|\\/)+", RegexOptions.IgnoreCase)]
     private static partial Regex AbsoluteUrl();
 
-    [GeneratedRegex(@"(?:href|src|data-url|action)\s*=\s*[""']([^""'#]+)[""']", RegexOptions.IgnoreCase)]
+    [GeneratedRegex(@"(?:href|src|data-src|data-url|action)\s*=\s*[""']([^""'#]+)[""']", RegexOptions.IgnoreCase)]
     private static partial Regex LinkAttr();
+
+    [GeneratedRegex(@"<iframe\b[^>]*?\b(?:data-src|src)\s*=\s*[""']([^""']+)[""']", RegexOptions.IgnoreCase)]
+    private static partial Regex IframeSrc();
+
+    [GeneratedRegex(@"<a\b[^>]*?\bhref\s*=\s*[""']([^""'#]+)[""'][^>]*>(.*?)</a>", RegexOptions.IgnoreCase | RegexOptions.Singleline)]
+    private static partial Regex Anchor();
 
     /// <summary>Job boards a page links to, and the platforms it runs on itself (from markers in its source).</summary>
     public static List<BoardCandidate> FromPage(Uri page, string html)
     {
         var found = new List<BoardCandidate>();
-        var urls = AbsoluteUrl().Matches(html).Select(m => m.Value.Replace("\\/", "/"))
-            .Concat(LinkAttr().Matches(html).Select(m => Uri.TryCreate(page, WebUtility.HtmlDecode(m.Groups[1].Value), out var u) ? u.ToString() : ""))
-            .Prepend(page.ToString());
-        foreach (var u in urls)
-            if (ParseBoardUrl(WebUtility.HtmlDecode(u), "page") is { } c) found.Add(c with { Url = u });
+        void Add(string raw, string evidence)
+        {
+            var u = WebUtility.HtmlDecode(raw.Replace("\\/", "/"));
+            if (Uri.TryCreate(page, u, out var abs)) u = abs.ToString();
+            if (ParseBoardUrl(u, "page") is { } c) found.Add(c with { Url = u, Evidence = evidence });
+        }
+        // Where it was found, most telling first (a board embedded in the page is the page's own job list).
+        Add(page.ToString(), "the page itself is the job board");
+        foreach (Match m in IframeSrc().Matches(html)) Add(m.Groups[1].Value, "embedded in the page, in an iframe");
+        foreach (Match m in Anchor().Matches(html))
+        {
+            var text = Regex.Replace(WebUtility.HtmlDecode(Regex.Replace(m.Groups[2].Value, "<[^>]+>", " ")), @"\s+", " ").Trim();
+            if (text.Length > 60) text = text[..60] + "…";
+            Add(m.Groups[1].Value, text.Length > 0 ? $"linked from the page (“{text}”)" : "linked from the page");
+        }
+        foreach (Match m in LinkAttr().Matches(html)) Add(m.Groups[1].Value, "in the page's code");
+        foreach (Match m in AbsoluteUrl().Matches(html)) Add(m.Value, "in the page's code");
 
         var host = page.Host;
         if (html.Contains("phApp", StringComparison.Ordinal) && Regex.Match(html, @"""refNum""\s*:\s*""([A-Za-z0-9]+)""") is { Success: true } rm)
@@ -95,20 +121,25 @@ public sealed partial class BoardFinder(SiteScraper scraper, SiteCatalog catalog
             {
                 ["host"] = host, ["refNum"] = rm.Groups[1].Value, ["country"] = path.Success ? path.Groups[1].Value : "us",
                 ["lang"] = path.Success ? path.Groups[2].Value : "en",
-            }, "page", page.ToString()));
+            }, "page", page.ToString(), "the page is a Phenom career site (its code has phApp and a refNum)"));
         }
         if (html.Contains("eightfold", StringComparison.OrdinalIgnoreCase) &&
             Regex.Match(html, @"domain[""']?\s*[:=]\s*[""']?([a-z0-9-]+(?:\.[a-z0-9-]+)+)", RegexOptions.IgnoreCase) is { Success: true } dm)
-            found.Add(new BoardCandidate("eightfold", new(StringComparer.OrdinalIgnoreCase) { ["host"] = host, ["domain"] = dm.Groups[1].Value }, "page", page.ToString()));
+            found.Add(new BoardCandidate("eightfold", new(StringComparer.OrdinalIgnoreCase) { ["host"] = host, ["domain"] = dm.Groups[1].Value }, "page", page.ToString(),
+                "the page is an Eightfold career site (its code mentions eightfold)"));
         if (Regex.IsMatch(html, @"rmkcdn|successfactors|jobTitle-link", RegexOptions.IgnoreCase))
-            found.Add(new BoardCandidate("successfactors", new(StringComparer.OrdinalIgnoreCase) { ["host"] = host }, "page", page.ToString()));
+            found.Add(new BoardCandidate("successfactors", new(StringComparer.OrdinalIgnoreCase) { ["host"] = host }, "page", page.ToString(),
+                "the page is an SAP SuccessFactors career site"));
         // iCIMS career sites on the company's domain (built on Jibe) have a job API at /api/jobs.
         if (Regex.IsMatch(html, @"jibe-container|jibecdn\.com|jibe\.config", RegexOptions.IgnoreCase) && !host.EndsWith("icims.com", StringComparison.OrdinalIgnoreCase))
-            found.Add(new BoardCandidate("icims-site", new(StringComparer.OrdinalIgnoreCase) { ["host"] = host }, "page", page.ToString()));
+            found.Add(new BoardCandidate("icims-site", new(StringComparer.OrdinalIgnoreCase) { ["host"] = host }, "page", page.ToString(),
+                "the page is an iCIMS career site (built on Jibe)"));
         if (html.Contains("teamtailor-cdn.com", StringComparison.OrdinalIgnoreCase) && !host.EndsWith("teamtailor.com", StringComparison.OrdinalIgnoreCase))
-            found.Add(new BoardCandidate("teamtailor", new(StringComparer.OrdinalIgnoreCase) { ["host"] = host }, "page", page.ToString()));
+            found.Add(new BoardCandidate("teamtailor", new(StringComparer.OrdinalIgnoreCase) { ["host"] = host }, "page", page.ToString(),
+                "the page is a Teamtailor career site (it loads from teamtailor-cdn.com)"));
         if (Regex.IsMatch(html, @"tbcdn\.talentbrew|radancy", RegexOptions.IgnoreCase))
-            found.Add(new BoardCandidate("radancy", new(StringComparer.OrdinalIgnoreCase) { ["host"] = host }, "page", page.ToString()));
+            found.Add(new BoardCandidate("radancy", new(StringComparer.OrdinalIgnoreCase) { ["host"] = host }, "page", page.ToString(),
+                "the page is a Radancy (TalentBrew) career site"));
         return Distinct(found);
     }
 
@@ -193,6 +224,25 @@ public sealed partial class BoardFinder(SiteScraper scraper, SiteCatalog catalog
         return parts.Length <= 2 ? host : string.Join('.', parts[^2..]);
     }
 
+    /// <summary>Reads a page (20 seconds at most), keeping its status and any error for a diagnosis.</summary>
+    public async Task<PageRead> ReadPageAsync(Uri url, CancellationToken ct)
+    {
+        try
+        {
+            using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            cts.CancelAfter(TimeSpan.FromSeconds(20));
+            using var resp = await httpFactory.CreateClient(HttpClientName).GetAsync(url, cts.Token);
+            var final = resp.RequestMessage?.RequestUri ?? url;
+            if (!resp.IsSuccessStatusCode) return new PageRead(final, (int)resp.StatusCode, null, $"HTTP {(int)resp.StatusCode} {resp.ReasonPhrase}");
+            var text = await resp.Content.ReadAsStringAsync(cts.Token);
+            return new PageRead(final, (int)resp.StatusCode, text.Length > 3_000_000 ? text[..3_000_000] : text, null);
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or InvalidOperationException)
+        {
+            return new PageRead(null, null, null, ex is TaskCanceledException ? "no answer in 20 seconds" : ex.Message);
+        }
+    }
+
     private async Task<(Uri?, string?)> GetAsync(Uri url, CancellationToken ct)
     {
         try
@@ -229,6 +279,13 @@ public sealed partial class BoardFinder(SiteScraper scraper, SiteCatalog catalog
     /// <summary>The site object for a candidate, as it would be saved.</summary>
     public static JsonObject SiteObject(string company, BoardCandidate c)
     {
+        if (c.Template is { } t)
+        {
+            var site = (JsonObject)t.DeepClone();
+            site["name"] = company.Trim();
+            site["company"] = company.Trim();
+            return site;
+        }
         var vars = new JsonObject();
         foreach (var (k, v) in c.Vars) vars[k] = v;
         return new JsonObject { ["name"] = company.Trim(), ["company"] = company.Trim(), ["preset"] = c.Preset, ["vars"] = vars };

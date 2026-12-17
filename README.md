@@ -228,8 +228,24 @@ Site files that can't be read are listed there too.
   jobs it found (select one to open it); select a failed run for the error and *What it tried*: each request and the
   site's answer, retries and waits, Cloudflare bot checks and curl, pages read, and where it stopped. The last 60 runs
   of each company are kept; the step-by-step log is kept for every failed run and the last 10 successful ones.
-* **Add a company:** enter the name and, if you have it, the URL of its careers page or job board.
-  * *Find the job board* (free) recognizes job-board URLs (Greenhouse, Lever, Ashby, Workday, SmartRecruiters,
+* **Add a company:** paste the URL of its careers page (or job board) and select *Diagnose and add*. It looks into the
+  page the way a person would and reports each step:
+  * reads the page (and follows a script that only sends you elsewhere), notes what it's built with (WordPress,
+    HubSpot…) and what matters: jobs shown only after cookies are accepted, "no openings right now", job data written
+    into the page's code;
+  * finds the job boards the page embeds (an iframe), links to ("View open positions") or names in its code, or the
+    platform it's built on, and if there's none, looks at the site's other job pages;
+  * tries each one (a read that saves nothing) and checks whether it's already set up;
+  * if no known platform works and the box is ticked, has Claude write settings from the page (one request, usually a
+    few cents; tried the same way, and corrected once if they don't work). That's how a page like Isto Biologics',
+    whose jobs are written into its script, can be read;
+  * adds the company when the answer is clear: a board found on the company's own page (or the URL given), working,
+    with jobs, and not set up already. Otherwise it shows what it found to choose from (or *Adjust by hand*). The name
+    is taken from the page (its title, site name or logo) unless you enter one. *Just diagnose* does the same without
+    adding.
+
+  Without a careers page:
+  * *Guess from the name* (free) recognizes job-board URLs (Greenhouse, Lever, Ashby, Workday, SmartRecruiters,
     Workable, BambooHR, Jobvite, Rippling, Paylocity, UKG, Oracle, Teamtailor, iCIMS), reads a careers page for links
     to one (and for Phenom, Eightfold, SuccessFactors, Radancy, Teamtailor and iCIMS sites on the company's own domain;
     an iCIMS portal that sends you on to the company's site is followed), or tries the name as a Greenhouse, Lever or Ashby board.

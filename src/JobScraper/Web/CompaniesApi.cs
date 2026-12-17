@@ -14,6 +14,7 @@ public sealed record CompanySaveRequest(string? Name, string? Json);
 public sealed record CompanyNameRequest(string? Name, bool? Enabled);
 public sealed record CompanyTestRequest(string? Json);
 public sealed record CompanyFindRequest(string? Company, string? Url, string? Hint);
+public sealed record CompanyDiagnoseRequest(string? Url, string? Company, bool? UseAi, bool? Add);
 public sealed record Issue(string Level, string Text);
 
 /// <summary>The Companies screen: every configured company with its settings, jobs and last runs; adding and changing them.</summary>
@@ -76,6 +77,29 @@ public static class CompaniesApi
             if (company.Length == 0) return Results.BadRequest(new { error = "Enter the company's name." });
             var found = await finder.FindAsync(company, req.Url, ct);
             return Results.Ok(new { candidates = found.Select(c => Candidate(company, c)) });
+        });
+
+        // Diagnose a careers page: what it uses, tried, and added when the answer is clear.
+        api.MapPost("/companies/diagnose", async (CompanyDiagnosis diagnosis, CompanyDiagnoseRequest req, CancellationToken ct) =>
+        {
+            if (string.IsNullOrWhiteSpace(req.Url)) return Results.BadRequest(new { error = "Enter the address of the company's careers page." });
+            try
+            {
+                var r = await diagnosis.DiagnoseAsync(req.Url, req.Company, req.UseAi ?? false, req.Add ?? false, ct);
+                return Results.Ok(new
+                {
+                    r.Url, r.FinalUrl, r.Company, r.Title, r.Builder, r.Steps, r.Notes, r.Recommended, r.Verdict, r.Outcome, r.Added, r.AiCostUsd, r.AiExplanation,
+                    candidates = r.Candidates.Select(c => new
+                    {
+                        preset = c.Candidate.Preset, vars = c.Candidate.Vars, source = c.Candidate.Source, url = c.Candidate.Url, evidence = c.Candidate.Evidence,
+                        json = c.Site.ToJsonString(Pretty), trial = c.Trial, alreadyAs = c.AlreadyAs,
+                    }),
+                });
+            }
+            catch (CompanyException ex)
+            {
+                return Results.BadRequest(new { error = ex.Message });
+            }
         });
 
         // With AI: Claude searches the web for the job board; its URLs are checked the same way.
