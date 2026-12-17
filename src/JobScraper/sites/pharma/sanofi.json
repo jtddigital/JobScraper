@@ -7,6 +7,5 @@
     "tenant": "sanofi",
     "wd": "wd3",
     "site": "SanofiCareers"
-  },
-  "intervalMinutes": 180
+  }
 }

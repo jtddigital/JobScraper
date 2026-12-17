@@ -1,2 +1,2 @@
 // Careers: careers.roche.com (Phenom front end over Workday). Genentech has its own board in genentech.json.
-{ "name": "Roche", "company": "Roche", "preset": "workday", "vars": { "tenant": "roche", "wd": "wd3", "site": "roche-ext" }, "intervalMinutes": 180 }
+{ "name": "Roche", "company": "Roche", "preset": "workday", "vars": { "tenant": "roche", "wd": "wd3", "site": "roche-ext" } }

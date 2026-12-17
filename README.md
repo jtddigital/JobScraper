@@ -373,16 +373,19 @@ sites are picked up without a restart; a broken file is logged and skipped.
 `DaysSincePosted` when the job is recorded. `detail` lookups run only for jobs about to be recorded, so each job costs one
 extra request, once; the first poll of a large site makes many (Workday's "30+ days" jobs, for example), later polls few.
 
-**When a site refuses (HTTP 429).** Sites on one job platform share its limits (every Workday company is a
-`*.myworkdayjobs.com` site), so JobScraper checks one company per platform at a time, with a second between pages. A
-refused request is retried up to 3 times after the wait the site asks for (`Retry-After`), or about 4, 8 and 16 seconds
-with some randomness when it doesn't say; if the site still refuses, the company is marked failed for this run, the
-platform is left alone for 3 minutes, and the next run tries again. Detail lookups stop for the run at the first refusal.
-Workday sits behind Cloudflare, whose bot check can refuse .NET's HTTP client (a "Just a moment..." page with HTTP 429 or
-403, even on the first request) while a browser on the same machine gets in. Requests look like a browser's (user agent,
-language, HTTP/2, Workday's own `Origin`/`Referer`), and when the bot check still answers and `curl` is installed (it is
-in the Home Assistant app, and on Windows 10 and later), the request is sent again with curl; if curl gets through, that
-platform's requests go through curl for the next 6 hours. A company's run log on the Companies screen shows each request, retry and bot check.
+**When a site refuses.** Sites on one job platform share its limits (every Workday company is a `*.myworkdayjobs.com`
+site), so JobScraper checks one company per platform at a time, with a pause between pages. A request refused with HTTP
+429 is retried up to 3 times after the wait the site asks for (`Retry-After`), or about 4, 8 and 16 seconds; if the site
+still refuses, all of that platform's companies are left alone for 15 minutes. A **bot check** (Cloudflare's "Just a
+moment..." page, which Workday shows clients it takes for bots) is never retried and never worked around: JobScraper
+says who it is (its user agent is JobScraper's own) and doesn't pretend to be a browser. The whole platform is paused
+for 2 hours, twice as long each time the bot check answers again right after a pause (up to a day); the pause is kept
+across restarts, and its companies are checked again when it ends. The Companies screen shows the pause and its
+companies as *Paused* rather than failing. Such blocks come from how many requests a platform sees from one address, so
+the cure is fewer: Workday companies are checked every 6 hours, routine checks read only the first 3 pages of a listing
+(`pagination.quickPages`: the newest jobs) and the whole listing is read once a day (`pagination.fullEveryHours`, which
+is also when jobs no longer posted are noticed). A company's run log on the Companies screen shows each request, retry,
+quick check and bot check.
 
 Field object properties: `path` (alias `selector`), `attr` (html: read an attribute such as `href`; relative links are made absolute),
 `regex` (first capture group is kept), `transform` (`date`, `epochMs`, `epochS`, `absoluteUrl`, `lower`, `upper`),

@@ -909,6 +909,73 @@ def cmd_companies(scratch):
         stop(fakes)
 
 
+def cmd_botcheck(scratch):
+    """A platform's bot check: not retried, the platform is paused (also after a restart), others carry on; quick checks."""
+    sites = os.path.join(scratch, "cf-sites")
+    shutil.rmtree(sites, ignore_errors=True)
+    os.makedirs(sites)
+    def site(name, url, **extra):
+        return {"name": name, "company": name, "type": "json", "request": {"url": url}, "items": "jobs",
+                "fields": {"id": "id", "title": "title", "location": "location", "url": "url"}, **extra}
+    json.dump(site("Wall A", f"{FAKE}/cf/a"), open(os.path.join(sites, "a.json"), "w"))
+    json.dump(site("Wall B", f"{FAKE}/site/jobs.json"), open(os.path.join(sites, "b.json"), "w"))  # same platform (host) as Wall A
+    json.dump(site("Quick Co", f"http://localhost:{FAKE_PORT}/site/jobs.json?page=${{page}}",
+                   pagination={"pageSize": 20, "maxPages": 5, "quickPages": 1, "fullEveryHours": 24}), open(os.path.join(sites, "q.json"), "w"))
+    fakes = start_fakes()
+    p = start_app(scratch, sites=sites)
+    try:
+        def co(name):
+            return next(c for c in http("/api/companies")[1]["companies"] if c["name"] == name)
+        def log_of(name, i=0):
+            runs = http("/api/companies/runs?name=" + urllib.parse.quote(name))[1]["runs"]
+            return http(f"/api/companies/runs/{runs[i]['id']}")[1]["log"] if len(runs) > i else ""
+        http("/api/companies/run", {"name": "Wall A"})
+        a = wait_for(lambda: (c := co("Wall A")) and (c["run"] or {}).get("failures") and c, 60, "Wall A checked")
+        calls = http("/received", base=FAKE)[1]["calls"]
+        check(calls.get("cf") == 1, f"the bot check was not retried ({calls.get('cf')} requests)")
+        check(bool(a) and a["worst"] == "paused", f"the company shows as paused, not failing ({a and a['worst']})")
+        check("bot check" in log_of("Wall A"), "its run log says the bot check stopped it")
+        d = http("/api/companies")[1]["summary"]
+        pz = [x for x in d["pauses"] if x["platform"] == "127.0.0.1"]
+        check(len(pz) == 1 and pz[0]["botCheck"] and pz[0]["companies"] == 2, f"the platform is paused with both its companies ({pz})")
+        st = http("/api/companies/status")[1]
+        check(st["state"] == "warn" and st["paused"] == 2 and st["failing"] == 0, f"the status dot is yellow, not red ({st['state']}, {st['paused']} paused)")
+
+        http("/api/companies/run", {"name": "Wall B"})
+        time.sleep(12)
+        b = co("Wall B")
+        check(b["run"] is None, "the other company on the platform wasn't requested")
+        check(b["worst"] == "paused" and b["nextRunUtc"] and b["nextRunUtc"] > pz[0]["untilUtc"][:19], f"and is scheduled after the pause ({b['nextRunUtc']})")
+
+        # Another platform carries on, and its routine checks are quick ones after the first full read.
+        q = wait_for(lambda: (c := co("Quick Co")) and c["run"] and c["run"]["found"] > 0 and c, 60, "Quick Co checked")
+        check(bool(q) and q["worst"] in ("ok", "info"), f"a different platform is checked as usual ({q and q['worst']}: {q and q['issues']})")
+        check("Quick check" not in log_of("Quick Co"), "its first check reads the whole list")
+        http("/api/companies/run", {"name": "Quick Co"})
+        wait_for(lambda: len(http("/api/companies/runs?name=Quick%20Co")[1]["runs"]) >= 2, 60, "Quick Co checked again")
+        check("Quick check" in log_of("Quick Co"), "the next one is a quick check of its first pages")
+        q2 = co("Quick Co")
+        check(not any("page limit" in i["text"] for i in q2["issues"]), "a quick check isn't reported as stopping at the page limit")
+    finally:
+        stop(p)
+    # The pause survives a restart: nothing is sent to the platform before it ends.
+    p = start_app(scratch, sites=sites)
+    try:
+        http("/api/companies/run", {"name": "Wall A"})
+        time.sleep(10)
+        d = http("/api/companies")[1]["summary"]
+        check(any(x["platform"] == "127.0.0.1" for x in d["pauses"]), "the pause is still there after a restart")
+        check(http("/received", base=FAKE)[1]["calls"].get("cf") == 1, "and nothing was sent to the platform")
+    finally:
+        stop(p)
+        stop(fakes)
+        # Every fake site is on 127.0.0.1: forget the pause, so later commands on this scratch copy can reach them.
+        db = sqlite3.connect(os.path.join(app_dir(scratch), "output", "jobscraper.db"))
+        db.execute("DELETE FROM settings WHERE key = 'platform_pauses'")
+        db.commit()
+        db.close()
+
+
 if __name__ == "__main__":
     what, scratch = sys.argv[1], os.path.abspath(sys.argv[2])
     os.makedirs(scratch, exist_ok=True)
@@ -928,5 +995,7 @@ if __name__ == "__main__":
         cmd_posting(scratch)
     elif what == "companies":
         cmd_companies(scratch)
+    elif what == "botcheck":
+        cmd_botcheck(scratch)
     print("FAILED: " + "; ".join(failures) if failures else "all checks passed")
     sys.exit(1 if failures else 0)

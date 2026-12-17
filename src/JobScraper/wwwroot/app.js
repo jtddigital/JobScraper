@@ -206,6 +206,8 @@ async function loadCompanyStatus() {
   if (s.failing) lines.push(`${fmt(s.failing)} failing${names(s.failingNames, s.failing)}`);
   if (s.fileErrors) lines.push(`${fmt(s.fileErrors)} site file${s.fileErrors === 1 ? "" : "s"} can't be read`);
   if (s.noJobs) lines.push(`${fmt(s.noJobs)} found no jobs${names(s.noJobsNames, s.noJobs)}`);
+  for (const p of s.pauses || [])
+    lines.push(`${fmt(p.companies)} paused: ${p.platform} is refusing JobScraper until ${new Date(p.untilUtc).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}`);
   if (!lines.length) lines.push(s.ok === 1 ? "The company checked so far is OK" : `All ${fmt(s.ok)} companies checked so far are OK`);
   if (s.notRun) lines.push(`${fmt(s.notRun)} not run yet`);
   btn.title = lines.join("\n") + "\nClick for details.";
@@ -2605,6 +2607,7 @@ const companyByName = (name) => comp.data?.companies.find((c) => c.name.toLowerC
 function companyStatus(c) {
   if (!c.enabled) return { cls: "off", text: "Off" };
   if (c.worst === "error") return { cls: "error", text: c.error ? "Settings problem" : "Failing" };
+  if (c.worst === "paused") return { cls: "warn", text: "Paused" };
   if (c.worst === "warn") return { cls: "warn", text: "No jobs found" };
   if (!c.lastRunUtc) return { cls: "info", text: "Not run yet" };
   return { cls: "ok", text: "OK" };
@@ -2621,13 +2624,13 @@ function renderCompanyList() {
   let list = d.companies.filter((c) => {
     const q = comp.q.trim().toLowerCase();
     if (q && !`${c.name} ${c.company} ${c.preset ?? ""}`.toLowerCase().includes(q)) return false;
-    if (comp.show === "problems") return c.worst === "error" || c.worst === "warn";
+    if (comp.show === "problems") return c.worst === "error" || c.worst === "warn" || c.worst === "paused";
     if (comp.show === "off") return !c.enabled;
     if (comp.show === "here") return c.source === "app" || c.changedHere;
     if (comp.show.startsWith("p:")) return (c.preset ?? "custom") === comp.show.slice(2);
     return true;
   });
-  const rank = { error: 0, warn: 1, info: 2, ok: 3 };
+  const rank = { error: 0, paused: 1, warn: 2, info: 3, ok: 4 };
   const by = {
     name: (a, b) => a.company.localeCompare(b.company),
     jobs: (a, b) => (b.jobs?.open ?? 0) - (a.jobs?.open ?? 0),
@@ -2650,9 +2653,11 @@ function renderCompanyList() {
       ${card(s.applied, `applied · ${fmt(s.analyzed)} analyzed`)}
       ${card(s.failing, "failing", s.failing ? "bad" : "")}
       ${card(s.warnings, "found no jobs last run", s.warnings ? "warnc" : "")}
+      ${s.paused ? card(s.paused, "paused (their platform refused)", "warnc") : ""}
       ${card(s.ranToday, "checked in the last 24 hours")}
     </div>
     <div class="co-platforms">${platforms}</div>
+    ${pausesHtml(s.pauses)}
     ${problems}
     <div class="co-tools">
       <input type="search" id="co-q" placeholder="Find a company" value="${esc(comp.q)}" aria-label="Find a company">
@@ -2690,6 +2695,15 @@ function renderCompanyList() {
       <ul>${d.orphans.map((o) => `<li>${esc(o.site)}: ${fmt(o.jobs)} jobs (${fmt(o.open)} still posted)</li>`).join("")}</ul></section>` : ""}`;
   $("#co-show").value = comp.show;
   $("#co-sort").value = comp.sort;
+}
+
+// Platforms that refused JobScraper and are being left alone for a while.
+function pausesHtml(pauses) {
+  return (pauses || []).map((p) => `<div class="callout warn"><b>${esc(p.platform)} is refusing JobScraper</b>
+    (${esc(p.reason)}). Its ${fmt(p.companies)} compan${p.companies === 1 ? "y isn't" : "ies aren't"} checked until
+    <b>${esc(new Date(p.untilUtc).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }))}</b>,
+    then they're checked again, slowly.${p.botCheck ? ` If the bot check answers again right away, the pause doubles (up to a day).
+    These blocks usually lift on their own when the platform sees fewer requests.` : ""}</div>`).join("");
 }
 
 function whenNext(iso) {

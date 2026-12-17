@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using JobScraper.Companies;
+using JobScraper.Scraping;
 using JobScraper.Templates;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
@@ -129,6 +130,12 @@ public static class CompaniesApi
     {
         var issues = new List<Issue>();
         if (e.Error is not null) issues.Add(new Issue("error", "Its settings have a problem: " + e.Error));
+        // Its platform refused JobScraper: the company isn't failing on its own, it's waiting out the platform's pause.
+        if (e.Enabled && e.Template is not null && HostGroups.PausedForKey(HostGroups.KeyOf(e.Template.Request.Url)) is { } pause)
+        {
+            issues.Add(new Issue("paused", $"Paused with every {pause.Platform} company: {pause.Reason}. Checked again after the pause."));
+            return issues;
+        }
         if (run is { Failures: > 0 })
             issues.Add(new Issue("error", $"Last run failed{(run.Failures > 1 ? $" ({run.Failures} times in a row)" : "")}: {run.Error}"));
         else if (e.Enabled && run is { Found: 0 })
@@ -143,7 +150,16 @@ public static class CompaniesApi
     }
 
     private static string Worst(List<Issue> issues) =>
-        issues.Count == 0 ? "ok" : issues.Any(i => i.Level == "error") ? "error" : issues.Any(i => i.Level == "warn") ? "warn" : "info";
+        issues.Count == 0 ? "ok" : issues.Any(i => i.Level == "error") ? "error" : issues.Any(i => i.Level == "paused") ? "paused"
+            : issues.Any(i => i.Level == "warn") ? "warn" : "info";
+
+    /// <summary>Platforms JobScraper is leaving alone, with how many companies each holds up.</summary>
+    private static object Pauses(SiteCatalog catalog) => HostGroups.Active.Select(p => new
+    {
+        platform = p.Platform, untilUtc = p.UntilUtc, strikes = p.Strikes, botCheck = p.BotCheck, reason = p.Reason,
+        companies = catalog.Load().Entries.Count(e => e.Enabled && e.Template is not null &&
+                                                     string.Equals(HostGroups.KeyOf(e.Template.Request.Url), p.Platform, StringComparison.OrdinalIgnoreCase)),
+    }).ToList();
 
     /// <summary>
     /// All companies' status in one: "error" when a company that's turned on is failing (or a site file can't be read), else
@@ -163,12 +179,13 @@ public static class CompaniesApi
         }).ToList();
         var failing = on.Where(c => c.Worst == "error").Select(c => c.Name).OrderBy(n => n, StringComparer.OrdinalIgnoreCase).ToList();
         var empty = on.Where(c => c.Worst == "warn").Select(c => c.Name).OrderBy(n => n, StringComparer.OrdinalIgnoreCase).ToList();
-        var state = failing.Count > 0 || snapshot.FileErrors.Count > 0 ? "error" : empty.Count > 0 ? "warn" : on.Any(c => c.Ran) ? "ok" : "none";
+        var paused = on.Count(c => c.Worst == "paused");
+        var state = failing.Count > 0 || snapshot.FileErrors.Count > 0 ? "error" : empty.Count > 0 || paused > 0 ? "warn" : on.Any(c => c.Ran) ? "ok" : "none";
         return new
         {
             state, companies = on.Count, ok = on.Count(c => c.Worst is "ok" or "info" && c.Ran), notRun = on.Count(c => !c.Ran),
             failing = failing.Count, noJobs = empty.Count, fileErrors = snapshot.FileErrors.Count,
-            failingNames = failing.Take(5), noJobsNames = empty.Take(5),
+            failingNames = failing.Take(5), noJobsNames = empty.Take(5), paused, pauses = Pauses(catalog),
         };
     }
 
@@ -206,6 +223,7 @@ public static class CompaniesApi
         {
             companies = companies.Count, on = companies.Count(c => c.enabled), off = companies.Count(c => !c.enabled),
             failing = companies.Count(c => c.worst == "error"), warnings = companies.Count(c => c.worst == "warn"),
+            paused = companies.Count(c => c.worst == "paused"), pauses = Pauses(catalog),
             jobs = Sum(s => s.Jobs), open = Sum(s => s.Open), new24h = Sum(s => s.New24h), new7d = Sum(s => s.New7d), high = Sum(s => s.High),
             applied = Sum(s => s.Applied), analyzed = Sum(s => s.Analyzed),
             ranToday = runs.Values.Count(r => r.LastRunUtc > now.AddDays(-1)),

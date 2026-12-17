@@ -7,6 +7,5 @@
     "tenant": "novartis",
     "wd": "wd3",
     "site": "Novartis_Careers"
-  },
-  "intervalMinutes": 180
+  }
 }

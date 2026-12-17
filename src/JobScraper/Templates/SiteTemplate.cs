@@ -87,6 +87,15 @@ public sealed class PaginationSpec
     public int StartPage { get; set; } = 1;
     public int MaxPages { get; set; } = 25;
 
+    /// <summary>
+    /// Optional: routine checks read only this many pages (a listing that shows the newest jobs first has the new ones
+    /// there); the whole listing is read every <see cref="FullEveryHours"/>, which is also when jobs no longer posted are
+    /// noticed. For big listings on platforms that limit requests (Workday).
+    /// </summary>
+    public int? QuickPages { get; set; }
+
+    public int FullEveryHours { get; set; } = 24;
+
     /// <summary>JSON path to the total result count, if the API returns one.</summary>
     public string? Total { get; set; }
 

@@ -4,9 +4,7 @@
   // Site needs vars: host (e.g. careers-rocketpharma.icims.com). A portal that sends you on to the company's own careers
   // site (careers.<company>.com/jobs) uses the icims-site preset instead.
   "type": "html",
-  "request": { "url": "https://{{host}}/jobs/search?ss=1&in_iframe=1&pr=${page}",
-    // JobScraper's own user agent: iCIMS's firewall shows a human-verification page to clients that claim to be a browser.
-    "headers": { "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) JobScraper/1.0" } },
+  "request": { "url": "https://{{host}}/jobs/search?ss=1&in_iframe=1&pr=${page}" },
   "items": "li.iCIMS_JobCardItem",
   "pagination": { "pageSize": 20, "startPage": 0, "maxPages": 60, "delayMs": 750 },
   "fields": {

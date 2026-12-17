@@ -5,7 +5,8 @@ namespace JobScraper.Companies;
 
 /// <summary>A site's last run, as the scraper recorded it.</summary>
 public sealed record SiteRun(
-    DateTime? LastRunUtc, DateTime? LastOkUtc, int? Ms, int? Found, int? Listed, int? Added, bool? Complete, string? Error, DateTime? ErrorUtc, int Failures);
+    DateTime? LastRunUtc, DateTime? LastOkUtc, int? Ms, int? Found, int? Listed, int? Added, bool? Complete, string? Error, DateTime? ErrorUtc, int Failures,
+    DateTime? LastFullUtc = null);
 
 /// <summary>One run in a site's run log.</summary>
 public sealed record SiteRunEntry(long Id, DateTime StartedUtc, DateTime FinishedUtc, int? Ms, bool Ok, int? Found, int? Listed, int? Added,
@@ -29,6 +30,17 @@ public sealed class SiteHealth(JobDb db, ILogger<SiteHealth> logger)
             ON CONFLICT(site) DO UPDATE SET last_run_utc = $now, last_ok_utc = $now, ms = $ms, found = $f, listed = $l, added = $a,
               complete = $c, failures = 0
             """, ("$now", now), ("$ms", ms), ("$f", found), ("$l", listed), ("$a", added), ("$c", complete ? 1 : 0));
+    }
+
+    /// <summary>The site's whole listing was read (not a quick check of its first pages).</summary>
+    public void MarkFull(string site) =>
+        Write(site, "INSERT INTO site_status(site, last_full_utc) VALUES($s, $now) ON CONFLICT(site) DO UPDATE SET last_full_utc = $now",
+            ("$now", JobDb.Stamp(DateTime.UtcNow)));
+
+    public DateTime? LastFull(string site)
+    {
+        using var c = db.Open();
+        return JobDb.Scalar(c, "SELECT last_full_utc FROM site_status WHERE site = $s", null, ("$s", site)) is string s ? JobDb.ParseStamp(s) : null;
     }
 
     public void Failed(string site, string error, int ms)
@@ -132,11 +144,12 @@ public sealed class SiteHealth(JobDb db, ILogger<SiteHealth> logger)
     {
         var runs = new Dictionary<string, SiteRun>(StringComparer.OrdinalIgnoreCase);
         using var c = db.Open();
-        using var cmd = JobDb.Command(c, "SELECT site, last_run_utc, last_ok_utc, ms, found, listed, added, complete, error, error_utc, failures FROM site_status");
+        using var cmd = JobDb.Command(c, "SELECT site, last_run_utc, last_ok_utc, ms, found, listed, added, complete, error, error_utc, failures, last_full_utc FROM site_status");
         using var r = cmd.ExecuteReader();
         while (r.Read())
             runs[r.GetString(0)] = new SiteRun(JobDb.ParseStamp(JobDb.Str(r, 1)), JobDb.ParseStamp(JobDb.Str(r, 2)), JobDb.Int(r, 3), JobDb.Int(r, 4),
-                JobDb.Int(r, 5), JobDb.Int(r, 6), r.IsDBNull(7) ? null : r.GetInt64(7) == 1, JobDb.Str(r, 8), JobDb.ParseStamp(JobDb.Str(r, 9)), r.GetInt32(10));
+                JobDb.Int(r, 5), JobDb.Int(r, 6), r.IsDBNull(7) ? null : r.GetInt64(7) == 1, JobDb.Str(r, 8), JobDb.ParseStamp(JobDb.Str(r, 9)), r.GetInt32(10),
+                JobDb.ParseStamp(JobDb.Str(r, 11)));
         return runs;
     }
 

@@ -7,6 +7,5 @@
     "tenant": "iqvia",
     "wd": "wd1",
     "site": "IQVIA"
-  },
-  "intervalMinutes": 180
+  }
 }

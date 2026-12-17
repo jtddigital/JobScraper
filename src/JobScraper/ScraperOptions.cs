@@ -36,8 +36,8 @@ public sealed class ScraperOptions
     public int RequestTimeoutSeconds { get; set; } = 60;
 
     /// <summary>
-    /// Sent with every request to the career sites. A browser's: some sites (Workday, behind Cloudflare) refuse clients that
-    /// don't look like one.
+    /// Sent with every request to the career sites: says it's JobScraper (it doesn't pretend to be a browser). A site whose
+    /// bot check refuses it is left alone for a while rather than worked around (see Scraping/HostGroups.cs).
     /// </summary>
-    public string UserAgent { get; set; } = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
+    public string UserAgent { get; set; } = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) JobScraper/1.0";
 }
