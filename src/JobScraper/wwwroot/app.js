@@ -192,6 +192,26 @@ async function loadScraper() {
   pill.title = `${fmt(s.polls)} site checks and ${fmt(s.newJobs)} new jobs since ${clock(s.startedUtc)}. Click for details.`;
 }
 
+// The Companies button's dot: every company's status in one (red if any is failing, yellow if any found no jobs).
+async function loadCompanyStatus() {
+  let s;
+  try { s = await api("api/companies/status"); } catch { return; }
+  const dot = $("#co-status-dot");
+  const btn = $("#btn-companies");
+  if (s.state === "none" && !s.fileErrors) { dot.hidden = true; btn.title = "The companies scraped: their settings, jobs and problems; add more"; return; }
+  dot.hidden = false;
+  dot.className = "dot " + ({ error: "error", warn: "warn", ok: "", none: "info" }[s.state] ?? "");
+  const names = (list, n) => list.length ? `: ${list.join(", ")}${n > list.length ? `, and ${fmt(n - list.length)} more` : ""}` : "";
+  const lines = [];
+  if (s.failing) lines.push(`${fmt(s.failing)} failing${names(s.failingNames, s.failing)}`);
+  if (s.fileErrors) lines.push(`${fmt(s.fileErrors)} site file${s.fileErrors === 1 ? "" : "s"} can't be read`);
+  if (s.noJobs) lines.push(`${fmt(s.noJobs)} found no jobs${names(s.noJobsNames, s.noJobs)}`);
+  if (!lines.length) lines.push(s.ok === 1 ? "The company checked so far is OK" : `All ${fmt(s.ok)} companies checked so far are OK`);
+  if (s.notRun) lines.push(`${fmt(s.notRun)} not run yet`);
+  btn.title = lines.join("\n") + "\nClick for details.";
+  btn.setAttribute("aria-label", `Companies (${s.state === "error" ? "some failing" : s.state === "warn" ? "some found no jobs" : "all OK"})`);
+}
+
 function schedulePlan(s) {
   const every = (m) => (m === 60 ? "every hour" : m % 60 === 0 ? `every ${m / 60} hours` : `every ${m} minutes`);
   const parts = (s.schedules || []).map((x) => `<b>${fmt(x.sites)}</b> site${x.sites === 1 ? "" : "s"} ${every(x.minutes)}`);
@@ -2575,6 +2595,7 @@ function closeCompanies() {
 
 async function loadCompanies() {
   try { comp.data = await api("api/companies"); } catch (e) { $("#co-view").innerHTML = `<p class="error">${esc(e.message)}</p>`; return; }
+  loadCompanyStatus();
   if (comp.view === "list") renderCompanyList();
   else if (comp.view === "detail") renderCompanyDetail();
 }
@@ -3109,6 +3130,7 @@ loadJobs();
 loadAiInfo();
 markDraft();
 loadScraper();
+loadCompanyStatus();
 loadAutomation();
 pollTask();
-setInterval(() => { loadStats(); loadScraper(); loadAutomation(); }, 30000);
+setInterval(() => { loadStats(); loadScraper(); loadAutomation(); loadCompanyStatus(); }, 30000);
