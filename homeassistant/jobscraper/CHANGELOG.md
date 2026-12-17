@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.16
+
+- Added Elevar Therapeutics (its careers page embeds a Paylocity job board).
+
 ## 1.0.15
 
 - In a job's details, the company name opens that company's page on the Companies screen.
