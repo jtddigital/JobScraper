@@ -10,7 +10,7 @@
   },
   "contentPath": "results",
   "items": "#search-results-list a[data-job-id]",
-  "pagination": { "pageSize": 100, "maxPages": 30, "delayMs": 750 },
+  "pagination": { "pageSize": 500, "maxPages": 10, "delayMs": 750 },
   "fields": {
     "id": { "path": "", "attr": "data-job-id" },
     "title": "h2, .title, .job-title",

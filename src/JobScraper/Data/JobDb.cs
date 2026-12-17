@@ -156,6 +156,8 @@ public sealed class JobDb
         using (var r = info.ExecuteReader())
             while (r.Read()) statusColumns.Add(r.GetString(1));
         if (!statusColumns.Contains("last_full_utc")) Exec(c, "ALTER TABLE site_status ADD COLUMN last_full_utc TEXT", tx); // the last read of a whole listing
+        if (!statusColumns.Contains("etag")) // a one-request listing's version tag, and the URL it's for
+            Exec(c, "ALTER TABLE site_status ADD COLUMN etag TEXT; ALTER TABLE site_status ADD COLUMN etag_url TEXT;", tx);
         if (!columns.Contains("description"))
             Exec(c, "ALTER TABLE jobs ADD COLUMN description TEXT; ALTER TABLE jobs ADD COLUMN description_source TEXT; " +
                     "ALTER TABLE jobs ADD COLUMN description_utc TEXT;", tx);

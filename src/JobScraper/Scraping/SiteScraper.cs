@@ -17,7 +17,20 @@ public sealed class SiteScraper(IHttpClientFactory httpFactory, ILogger<SiteScra
     /// Scrapes a site. <see cref="ScrapeResult.Listed"/> is everything the site listed (before the template's filters), and
     /// <see cref="ScrapeResult.Complete"/> is false when a listing stopped at its page limit, so it may have had more jobs.
     /// </summary>
-    public async Task<ScrapeResult> ScrapeFullAsync(SiteTemplate t, CancellationToken ct, Func<JobPosting, bool>? known = null)
+    /// <summary>
+    /// For a listing read in one request: the version tag (ETag) the site gave last time, sent as If-None-Match, and what
+    /// came back. A "not changed" answer (HTTP 304) is tiny and means there's nothing to do.
+    /// </summary>
+    public sealed class ListingVersion
+    {
+        public string? IfNoneMatch { get; init; }
+        public string? ETag { get; set; }
+        public bool NotModified { get; set; }
+    }
+
+    public static bool IsSingleRequest(SiteTemplate t) => t.Pagination is null && t.Request.Partitions is not { Count: > 1 } && t.Request.Body is null;
+
+    public async Task<ScrapeResult> ScrapeFullAsync(SiteTemplate t, CancellationToken ct, Func<JobPosting, bool>? known = null, ListingVersion? version = null)
     {
         var parser = PageParsers.For(t);
         var http = httpFactory.CreateClient(HttpClientName);
@@ -30,8 +43,9 @@ public sealed class SiteScraper(IHttpClientFactory httpFactory, ILogger<SiteScra
         {
             if (n > 0 && t.Pagination?.DelayMs is > 0 and var d) await Task.Delay(d, ct);
             if (partitions.Count > 1) RunLog.Write($"Listing {n + 1} of {partitions.Count}: {partitions[n]}");
-            complete &= await ScrapeListingAsync(t, parser, http, partitions[n], results, ct, known);
+            complete &= await ScrapeListingAsync(t, parser, http, partitions[n], results, ct, known, IsSingleRequest(t) ? version : null);
         }
+        if (version is { NotModified: true }) return new ScrapeResult([], [], true) { Unchanged = true };
 
         var listed = results.Values.ToList();
         var kept = listed.Where(j => PassesFilters(j, t.Filters)).ToList();
@@ -43,7 +57,7 @@ public sealed class SiteScraper(IHttpClientFactory httpFactory, ILogger<SiteScra
 
     /// <summary>Returns false when it stopped at the page limit rather than at the end of the listing.</summary>
     private async Task<bool> ScrapeListingAsync(SiteTemplate t, IPageParser parser, HttpClient http, string partition,
-        Dictionary<string, JobPosting> results, CancellationToken ct, Func<JobPosting, bool>? known)
+        Dictionary<string, JobPosting> results, CancellationToken ct, Func<JobPosting, bool>? known, ListingVersion? version = null)
     {
         var paging = t.Pagination;
         var pageSize = paging?.PageSize ?? 20;
@@ -62,7 +76,12 @@ public sealed class SiteScraper(IHttpClientFactory httpFactory, ILogger<SiteScra
             var body = t.Request.Body is null ? null : Fill(t.Request.Body.ToJsonString(), page, offset, pageSize, partition);
             var uri = new Uri(url);
 
-            var content = await FetchAsync(http, t, uri, body, ct);
+            var content = await FetchAsync(http, t, uri, body, ct, version);
+            if (version is { NotModified: true })
+            {
+                RunLog.Write("Not changed since the last check (the site answered 304): nothing to read");
+                return true;
+            }
             var parsed = parser.Parse(content, uri, t);
 
             var fresh = 0;
@@ -185,13 +204,13 @@ public sealed class SiteScraper(IHttpClientFactory httpFactory, ILogger<SiteScra
     public static bool NeedsDetail(JobPosting job, DetailSpec d) =>
         d.When.All(w => Regex.IsMatch(job.Get(w.Key) ?? "", w.Value, RegexOptions.IgnoreCase, TimeSpan.FromSeconds(1)));
 
-    private Task<string> FetchAsync(HttpClient http, SiteTemplate t, Uri uri, string? body, CancellationToken ct) =>
+    private Task<string> FetchAsync(HttpClient http, SiteTemplate t, Uri uri, string? body, CancellationToken ct, ListingVersion? version = null) =>
         SendAsync(http, t.Name, new HttpMethod(t.Request.Method.ToUpperInvariant()), uri,
             t.Request.Headers.Where(h => !h.Key.Equals("Content-Type", StringComparison.OrdinalIgnoreCase)),
-            body, t.Request.Headers.GetValueOrDefault("Content-Type"), ct);
+            body, t.Request.Headers.GetValueOrDefault("Content-Type"), ct, version: version);
 
     private async Task<string> SendAsync(HttpClient http, string site, HttpMethod method, Uri uri, IEnumerable<KeyValuePair<string, string>> headers,
-        string? body, string? contentType, CancellationToken ct, bool logSuccess = true)
+        string? body, string? contentType, CancellationToken ct, bool logSuccess = true, ListingVersion? version = null)
     {
         for (var attempt = 1; ; attempt++)
         {
@@ -208,6 +227,7 @@ public sealed class SiteScraper(IHttpClientFactory httpFactory, ILogger<SiteScra
                 if (!req.Headers.TryAddWithoutValidation(k, v))
                     logger.LogWarning("{Site}: could not set header {Header}", site, k);
             }
+            if (version?.IfNoneMatch is { Length: > 0 } tag) req.Headers.TryAddWithoutValidation("If-None-Match", tag);
             if (body is not null)
             {
                 req.Content = new StringContent(body, Encoding.UTF8, "application/json");
@@ -232,8 +252,17 @@ public sealed class SiteScraper(IHttpClientFactory httpFactory, ILogger<SiteScra
                 throw;
             }
             using var resp = sent;
+            if (resp.StatusCode == HttpStatusCode.NotModified && version is not null)
+            {
+                RunLog.Write($"{method} {RunLog.Short(uri)} → 304 Not Modified in {started.Elapsed.TotalSeconds:0.0} s");
+                HostGroups.Succeeded(uri.Host);
+                version.NotModified = true;
+                version.ETag = version.IfNoneMatch;
+                return "";
+            }
             if (resp.IsSuccessStatusCode)
             {
+                if (version is not null) version.ETag = resp.Headers.ETag?.ToString();
                 var text = await resp.Content.ReadAsStringAsync(ct);
                 if (logSuccess)
                     RunLog.Write($"{method} {RunLog.Short(uri)} → {(int)resp.StatusCode} {resp.ReasonPhrase}, {text.Length / 1024.0:0.#} KB in {started.Elapsed.TotalSeconds:0.0} s" +
@@ -323,7 +352,11 @@ public sealed class SiteScraper(IHttpClientFactory httpFactory, ILogger<SiteScra
     }
 
     /// <summary>Replaces runtime paging tokens. A quoted token in a JSON body (<c>"${offset}"</c>) becomes a bare number.</summary>
-    public sealed record ScrapeResult(IReadOnlyList<JobPosting> Jobs, IReadOnlyList<JobPosting> Listed, bool Complete);
+    public sealed record ScrapeResult(IReadOnlyList<JobPosting> Jobs, IReadOnlyList<JobPosting> Listed, bool Complete)
+    {
+        /// <summary>The site said its listing hasn't changed since the last check (HTTP 304): nothing was read.</summary>
+        public bool Unchanged { get; init; }
+    }
 
     private static string Fill(string s, int page, int offset, int pageSize, string partition)
     {

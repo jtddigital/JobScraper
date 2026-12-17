@@ -811,6 +811,7 @@ def cmd_companies(scratch):
                 "fields": {"id": "id", "title": "title", "location": "location", "url": "url"}}
     json.dump(site("Fake Co", "/site/jobs.json"), open(os.path.join(sites, "fake.json"), "w"))
     json.dump(site("Empty Co", "/site/empty"), open(os.path.join(sites, "empty.json"), "w"))
+    json.dump(site("Steady Co", "/site/steady"), open(os.path.join(sites, "steady.json"), "w"))
     json.dump(site("Down Co", "/site/broken"), open(os.path.join(sites, "down.json"), "w"))
     json.dump({"name": "Bad Preset Co", "preset": "nosuchpreset", "vars": {}}, open(os.path.join(sites, "badpreset.json"), "w"))
     open(os.path.join(sites, "broken.json"), "w").write("{ this is not json")
@@ -900,6 +901,19 @@ def cmd_companies(scratch):
         check(st == 400, "a deleted company isn't checked")
         st, r = http("/api/companies/restore", {"name": "Fake Co"})
         check(st == 200 and co("Fake Co") is not None and not companies()["deleted"], "and it can be restored")
+
+        # A one-request listing that hasn't changed: the site's "not changed" (304) answer, and nothing re-read.
+        http("/api/companies/run", {"name": "Steady Co"})
+        wait_for(lambda: (x := co("Steady Co")) and x["run"] and x["run"]["found"] == 2, 60, "Steady Co checked")
+        http("/api/companies/run", {"name": "Steady Co"})
+        wait_for(lambda: len(http("/api/companies/runs?name=Steady%20Co")[1]["runs"]) >= 2, 60, "Steady Co checked again")
+        runs = http("/api/companies/runs?name=Steady%20Co")[1]["runs"]
+        latest = http(f"/api/companies/runs/{runs[0]['id']}")[1]
+        calls = http("/received", base=FAKE)[1]["calls"]
+        check(calls.get("steady304") == 1 and "not changed" in latest["log"], f"the second check got 'not changed' ({calls.get('steady')} requests, {calls.get('steady304')} answered 304)")
+        sc = co("Steady Co")
+        check(sc["run"]["found"] == 2 and sc["run"]["failures"] == 0 and sc["jobs"]["jobs"] == 2 and latest["run"]["added"] == 0,
+              f"and kept its count, adding nothing ({sc['run']['found']} found, {latest['run']['added']} added)")
 
         # No jobs posted is its own status: not a problem, not in the roll-up.
         http("/api/companies/run", {"name": "Empty Co"})
