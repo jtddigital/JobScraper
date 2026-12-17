@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.0.12
+
+- New job platform: iCIMS, both its career portals (`careers-<company>.icims.com`) and the newer career sites on a
+  company's own domain (read through their job API). The Companies screen's finder recognizes both, and follows a
+  portal that sends you on to the company's site.
+- Added 19 companies on iCIMS: Rocket Pharmaceuticals, Monte Rosa Therapeutics, Karyopharm Therapeutics, Shionogi,
+  Incyte, Pacira BioSciences, Celldex Therapeutics; Alcami, WuXi AppTec, Lumanity, Cambrex, Medpace (pharma services);
+  Werfen, LeMaitre Vascular, Bio-Rad, Waters, Bruker, Meridian Bioscience, Endologix (life sciences: diagnostics,
+  devices, lab instruments).
+- Added Isto Biologics, whose careers page lists jobs in a script (no job platform). It lists none right now.
+- Site templates can read jobs written into a page's script as JavaScript (`"type": "js"`).
+- The Companies screen's finder now uses JobScraper's own user agent, like the scraper.
+
 ## 1.0.11
 
 - The Companies button shows a status dot for all companies: red if any is failing, yellow if any found no jobs,

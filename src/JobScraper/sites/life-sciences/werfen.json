@@ -1,0 +1,9 @@
+// Careers: werfen.com  (icims, ~110 openings when added 2026-12-17)
+{
+  "name": "Werfen",
+  "company": "Werfen",
+  "preset": "icims",
+  "vars": {
+    "host": "careers-werfen.icims.com"
+  }
+}

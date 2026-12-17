@@ -1,0 +1,9 @@
+// Careers: shionogi.com (includes Qpex Biopharma)  (icims, ~34 openings when added 2026-12-17)
+{
+  "name": "Shionogi",
+  "company": "Shionogi Inc.",
+  "preset": "icims",
+  "vars": {
+    "host": "careers-shionogi.icims.com"
+  }
+}

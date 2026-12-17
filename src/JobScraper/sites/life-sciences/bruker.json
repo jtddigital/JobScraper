@@ -1,0 +1,9 @@
+// Careers: bruker.com  (icims, ~290 openings when added 2026-12-17)
+{
+  "name": "Bruker",
+  "company": "Bruker",
+  "preset": "icims",
+  "vars": {
+    "host": "careers-bruker.icims.com"
+  }
+}

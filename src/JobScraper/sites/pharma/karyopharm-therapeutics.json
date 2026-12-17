@@ -1,0 +1,9 @@
+// Careers: karyopharm.com  (icims, ~16 openings when added 2026-12-17)
+{
+  "name": "Karyopharm Therapeutics",
+  "company": "Karyopharm Therapeutics",
+  "preset": "icims",
+  "vars": {
+    "host": "careers-karyopharm.icims.com"
+  }
+}

@@ -21,6 +21,7 @@ public static class PageParsers
         "json" => new JsonPageParser(),
         "html" => new HtmlPageParser(),
         "xml" => new XmlPageParser(),
+        "js" => new JsPageParser(),
         _ => throw new NotSupportedException($"Template type '{t.Type}' is not supported."),
     };
 
@@ -123,6 +124,98 @@ public sealed class XmlPageParser : IPageParser
 {
     public ParsedPage Parse(string content, Uri pageUri, SiteTemplate t) =>
         JsonPageParser.ParseJson(XmlJson.Convert(PageParsers.Unwrap(content, t)), pageUri, t);
+}
+
+/// <summary>
+/// For job data written as a JavaScript value in a page's script (pick it out with <c>contentRegex</c>), such as
+/// <c>listing.values['x'] = [{ title: "...", ... }];</c>: like JSON, but keys may be unquoted, strings single-quoted, and
+/// lists may end with a comma. Paths are the same as for JSON.
+/// </summary>
+public sealed class JsPageParser : IPageParser
+{
+    public ParsedPage Parse(string content, Uri pageUri, SiteTemplate t) =>
+        JsonPageParser.ParseJson(JsLiteral.ToJson(PageParsers.Unwrap(content, t)), pageUri, t);
+}
+
+/// <summary>Turns a JavaScript object or array literal into JSON (quotes keys, converts single-quoted strings, drops trailing commas).</summary>
+public static class JsLiteral
+{
+    public static string ToJson(string js)
+    {
+        var sb = new System.Text.StringBuilder(js.Length + 64);
+        var i = 0;
+        while (i < js.Length)
+        {
+            var c = js[i];
+            if (c is '"' or '\'')
+            {
+                // A string: copied as a double-quoted JSON string.
+                var quote = c;
+                sb.Append('"');
+                for (i++; i < js.Length && js[i] != quote; i++)
+                {
+                    if (js[i] == '\\' && i + 1 < js.Length)
+                    {
+                        var next = js[i + 1];
+                        if (next == '\'') sb.Append('\'');                  // \' is just ' in JSON
+                        else if (next is 'x' && i + 3 < js.Length) { sb.Append("\\u00").Append(js, i + 2, 2); i += 2; }
+                        else sb.Append('\\').Append(next);
+                        i++;
+                    }
+                    else if (js[i] == '"') sb.Append("\\\"");
+                    else if (js[i] < ' ') sb.Append("\\u").Append(((int)js[i]).ToString("x4"));
+                    else sb.Append(js[i]);
+                }
+                sb.Append('"');
+                i++;
+            }
+            else if (c == '/' && i + 1 < js.Length && js[i + 1] == '/')
+            {
+                while (i < js.Length && js[i] != '\n') i++;              // a line comment
+            }
+            else if (c == '/' && i + 1 < js.Length && js[i + 1] == '*')
+            {
+                var end = js.IndexOf("*/", i + 2, StringComparison.Ordinal);
+                i = end < 0 ? js.Length : end + 2;                         // a block comment
+            }
+            else if (char.IsLetter(c) || c is '_' or '$')
+            {
+                // A word: a key (quoted) when a colon follows, otherwise true/false/null (undefined becomes null).
+                var start = i;
+                while (i < js.Length && (char.IsLetterOrDigit(js[i]) || js[i] is '_' or '$')) i++;
+                var word = js[start..i];
+                var k = i;
+                while (k < js.Length && char.IsWhiteSpace(js[k])) k++;
+                if (k < js.Length && js[k] == ':') sb.Append('"').Append(word).Append('"');
+                else sb.Append(word == "undefined" ? "null" : word);
+            }
+            else if (c == ',')
+            {
+                // A trailing comma before } or ] (spaces and comments between) is dropped.
+                var k = SkipSpace(js, i + 1);
+                if (k >= js.Length || js[k] is not ('}' or ']')) sb.Append(',');
+                i++;
+            }
+            else
+            {
+                sb.Append(c);
+                i++;
+            }
+        }
+        return sb.ToString();
+    }
+
+    private static int SkipSpace(string js, int k)
+    {
+        while (k < js.Length)
+        {
+            if (char.IsWhiteSpace(js[k])) k++;
+            else if (js[k] == '/' && k + 1 < js.Length && js[k + 1] == '/') { while (k < js.Length && js[k] != '\n') k++; }
+            else if (js[k] == '/' && k + 1 < js.Length && js[k + 1] == '*') { var end = js.IndexOf("*/", k + 2, StringComparison.Ordinal); k = end < 0 ? js.Length : end + 2; }
+            else break;
+        }
+        return k;
+    }
 }
 
 /// <summary>

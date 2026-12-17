@@ -1,0 +1,9 @@
+// Careers: careers.pacira.com  (icims-site, ~17 openings when added 2026-12-17)
+{
+  "name": "Pacira BioSciences",
+  "company": "Pacira BioSciences",
+  "preset": "icims-site",
+  "vars": {
+    "host": "careers.pacira.com"
+  }
+}

@@ -42,7 +42,7 @@ public static class FieldPostProcessor
         var v = value.Trim();
         if (DateTimeOffset.TryParse(v, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var d)) return d;
         // RFC 822 offsets without a colon, and US zone names.
-        v = Regex.Replace(v, @"\s([+-])(\d{2})(\d{2})$", " $1$2:$3");
+        v = Regex.Replace(v, @"(\s|\d)([+-])(\d{2})(\d{2})$", "$1$2$3:$4"); // "-0500" (RSS) or "T18:38:00+0000" (ISO without the colon)
         v = Regex.Replace(v, @"\s(EST|EDT|CST|CDT|MST|MDT|PST|PDT)$", m => " " + m.Groups[1].Value switch
         {
             "EST" => "-05:00", "EDT" => "-04:00", "CST" => "-06:00", "CDT" => "-05:00", "MST" => "-07:00", "MDT" => "-06:00", "PST" => "-08:00", _ => "-07:00",

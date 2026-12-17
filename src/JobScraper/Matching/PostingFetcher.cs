@@ -101,6 +101,8 @@ public sealed partial class PostingFetcher(IHttpClientFactory httpFactory)
                 else
                 {
                     req.Headers.Accept.ParseAdd("text/html,application/xhtml+xml");
+                    // A site that wants a particular user agent (iCIMS challenges clients that claim to be a browser) gets it here too.
+                    if (site?.Request.Headers.TryGetValue("User-Agent", out var ua) == true) req.Headers.TryAddWithoutValidation("User-Agent", ua);
                 }
                 return req;
             }

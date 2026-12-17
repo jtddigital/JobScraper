@@ -1,0 +1,9 @@
+// Careers: alcami.com  (icims, ~72 openings when added 2026-12-17)
+{
+  "name": "Alcami",
+  "company": "Alcami",
+  "preset": "icims",
+  "vars": {
+    "host": "careers-alcami.icims.com"
+  }
+}

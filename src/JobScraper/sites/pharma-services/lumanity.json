@@ -1,0 +1,9 @@
+// Careers: lumanity.com  (icims, ~28 openings when added 2026-12-17)
+{
+  "name": "Lumanity",
+  "company": "Lumanity",
+  "preset": "icims",
+  "vars": {
+    "host": "uscareers-lumanity.icims.com"
+  }
+}

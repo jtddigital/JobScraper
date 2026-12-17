@@ -23,6 +23,9 @@ public sealed partial class BoardFinder(SiteScraper scraper, SiteCatalog catalog
 {
     public const string HttpClientName = "board-finder";
 
+    /// <summary>JobScraper's own user agent (the iCIMS presets send it too).</summary>
+    public const string UserAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) JobScraper/1.0";
+
     // ---------- job-board URLs ----------
 
     private static readonly (Regex Pattern, string Preset, string[] Vars)[] BoardUrls =
@@ -41,6 +44,7 @@ public sealed partial class BoardFinder(SiteScraper scraper, SiteCatalog catalog
         (new(@"^https?://(recruiting2?\.ultipro\.com)/([A-Za-z0-9]+)/JobBoard/([0-9a-f-]{36})", RegexOptions.IgnoreCase), "ukg", ["host", "tenant", "board"]),
         (new(@"^https?://([A-Za-z0-9.-]+\.oraclecloud\.com)/hcmUI/CandidateExperience/[a-z]{2}/sites/([A-Za-z0-9_]+)", RegexOptions.IgnoreCase), "oracle", ["host", "site"]),
         (new(@"^https?://((?!www\.|app\.|api\.|support\.|career\.)[A-Za-z0-9-]+\.(?:[a-z]{2}\.)?teamtailor\.com)(?:/|$)", RegexOptions.IgnoreCase), "teamtailor", ["host"]),
+        (new(@"^https?://((?!www\.|community\.|social\.|careers\.icims|developer\.|login\.)[A-Za-z0-9-]+\.icims\.com)(?:/|$)", RegexOptions.IgnoreCase), "icims", ["host"]),
     ];
 
     private static readonly HashSet<string> NotBoards = new(StringComparer.OrdinalIgnoreCase)
@@ -98,6 +102,9 @@ public sealed partial class BoardFinder(SiteScraper scraper, SiteCatalog catalog
             found.Add(new BoardCandidate("eightfold", new(StringComparer.OrdinalIgnoreCase) { ["host"] = host, ["domain"] = dm.Groups[1].Value }, "page", page.ToString()));
         if (Regex.IsMatch(html, @"rmkcdn|successfactors|jobTitle-link", RegexOptions.IgnoreCase))
             found.Add(new BoardCandidate("successfactors", new(StringComparer.OrdinalIgnoreCase) { ["host"] = host }, "page", page.ToString()));
+        // iCIMS career sites on the company's domain (built on Jibe) have a job API at /api/jobs.
+        if (Regex.IsMatch(html, @"jibe-container|jibecdn\.com|jibe\.config", RegexOptions.IgnoreCase) && !host.EndsWith("icims.com", StringComparison.OrdinalIgnoreCase))
+            found.Add(new BoardCandidate("icims-site", new(StringComparer.OrdinalIgnoreCase) { ["host"] = host }, "page", page.ToString()));
         if (html.Contains("teamtailor-cdn.com", StringComparison.OrdinalIgnoreCase) && !host.EndsWith("teamtailor.com", StringComparison.OrdinalIgnoreCase))
             found.Add(new BoardCandidate("teamtailor", new(StringComparer.OrdinalIgnoreCase) { ["host"] = host }, "page", page.ToString()));
         if (Regex.IsMatch(html, @"tbcdn\.talentbrew|radancy", RegexOptions.IgnoreCase))
@@ -127,7 +134,11 @@ public sealed partial class BoardFinder(SiteScraper scraper, SiteCatalog catalog
         var candidates = new List<BoardCandidate>();
         if (!string.IsNullOrWhiteSpace(url))
         {
-            if (ParseBoardUrl(url) is { } direct) candidates.Add(direct);
+            if (ParseBoardUrl(url) is { } direct)
+            {
+                candidates.Add(direct);
+                if (direct.Preset == "icims") candidates.AddRange(await ScanPagesAsync($"https://{direct.Vars["host"]}/jobs/search?ss=1&in_iframe=1", ct));
+            }
             else candidates.AddRange(await ScanPagesAsync(url, ct));
         }
         if (candidates.Count == 0 && guess)
@@ -148,6 +159,11 @@ public sealed partial class BoardFinder(SiteScraper scraper, SiteCatalog catalog
         var found = new List<BoardCandidate>();
         var (page, html) = await GetAsync(start, ct);
         if (html is null) return [];
+        if (ScriptRedirect(page!, html) is { } moved)
+        {
+            var (p2, h2) = await GetAsync(moved, ct);
+            if (h2 is not null) (page, html) = (p2, h2);
+        }
         found.AddRange(FromPage(page!, html));
         if (found.Count > 0) return found;
 
@@ -161,6 +177,14 @@ public sealed partial class BoardFinder(SiteScraper scraper, SiteCatalog catalog
             if (h2 is not null) found.AddRange(FromPage(p2!, h2));
         }
         return Distinct(found);
+    }
+
+    /// <summary>A page that only sends you elsewhere with a script (as an iCIMS portal does when the company's own site lists the jobs).</summary>
+    public static Uri? ScriptRedirect(Uri page, string html)
+    {
+        if (html.Length > 5000) return null;
+        var m = Regex.Match(html, @"(?:window\.top|window|top|document)\.location(?:\.href)?\s*=\s*['""]([^'""]+)['""]");
+        return m.Success && Uri.TryCreate(page, m.Groups[1].Value.Replace("\\/", "/"), out var u) && u.Scheme is "http" or "https" ? u : null;
     }
 
     private static string RootDomain(string host)

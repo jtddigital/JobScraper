@@ -1,0 +1,9 @@
+// Careers: careers.incyte.com  (icims-site, ~80 openings when added 2026-12-17)
+{
+  "name": "Incyte",
+  "company": "Incyte",
+  "preset": "icims-site",
+  "vars": {
+    "host": "careers.incyte.com"
+  }
+}
