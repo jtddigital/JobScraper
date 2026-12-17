@@ -5,6 +5,5 @@
   "preset": "radancy",
   "vars": {
     "host": "careers.iconplc.com"
-  },
-  "intervalMinutes": 180
+  }
 }

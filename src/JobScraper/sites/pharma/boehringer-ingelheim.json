@@ -1,2 +1,2 @@
 // Careers: jobs.boehringer-ingelheim.com
-{ "name": "Boehringer Ingelheim", "company": "Boehringer Ingelheim", "preset": "successfactors", "vars": { "host": "jobs.boehringer-ingelheim.com" }, "intervalMinutes": 180 }
+{ "name": "Boehringer Ingelheim", "company": "Boehringer Ingelheim", "preset": "successfactors", "vars": { "host": "jobs.boehringer-ingelheim.com" } }

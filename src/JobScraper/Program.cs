@@ -331,7 +331,7 @@ static class Commands
         var o = sp.GetRequiredService<IOptions<ScraperOptions>>().Value;
         var sites = sp.GetRequiredService<TemplateLoader>().LoadConfigured(o, p => Resolve(p, env));
         foreach (var s in sites)
-            Console.WriteLine($"{(s.Enabled ? " " : "-")} {s.Name,-30} {s.Type,-5} every {s.IntervalMinutes ?? o.DefaultIntervalMinutes} min  {Path.GetFileName(s.SourceFile)}");
+            Console.WriteLine($"{(s.Enabled ? " " : "-")} {s.Name,-30} {s.Type,-5} every {o.IntervalFor(s.IntervalMinutes)} min  {Path.GetFileName(s.SourceFile)}");
         return 0;
     }
 

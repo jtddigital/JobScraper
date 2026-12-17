@@ -2754,7 +2754,7 @@ function renderCompanyDetail() {
       ${j.companies > 1 ? fact("Companies in its listing", fmt(j.companies)) : ""}
     </div></section>
     <section class="section"><h3>Checking</h3><div class="co-grid">
-      ${fact("Every", `${fmt(c.intervalMinutes)} minutes`)}
+      ${fact("Every", c.intervalMinutes % 60 === 0 ? `${fmt(c.intervalMinutes / 60)} hours` : `${fmt(c.intervalMinutes)} minutes`)}
       ${fact("Last checked", c.lastRunUtc ? esc(new Date(c.lastRunUtc).toLocaleString()) : "never")}
       ${fact("Next", c.runRequested ? "within a minute" : c.nextRunUtc ? esc(new Date(c.nextRunUtc).toLocaleString()) : "—")}
       ${r ? fact("Last run", r.failures ? `<span class="co-issue error">failed</span>` : `${fmt(r.found)} jobs listed${r.listed > r.found ? ` (${fmt(r.listed)} before its filters)` : ""}, ${fmt(r.added)} new`) : ""}
@@ -2768,7 +2768,7 @@ function renderCompanyDetail() {
     </section>
     <section class="section"><h3>Settings</h3>
       <p class="muted small">The site's settings, as in a site file: usually a <code>preset</code> (the job platform) and its <code>vars</code>.
-        You can also set <code>intervalMinutes</code> (how often it's checked), <code>filters</code> (e.g. <code>{"titleInclude": ["software"]}</code>)
+        You can also set <code>intervalMinutes</code> (how often it's checked: at most twice a day), <code>filters</code> (e.g. <code>{"titleInclude": ["software"]}</code>)
         and anything the preset has. Saving keeps them in JobScraper's database${c.source === "app" ? "" : "; the file isn't changed"}.
         ${presetHint(c.preset)}</p>
       <textarea id="co-json" class="co-json" spellcheck="false" aria-label="Settings (JSON)">${esc(draft)}</textarea>

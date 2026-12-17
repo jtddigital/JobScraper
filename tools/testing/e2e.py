@@ -109,7 +109,7 @@ def start_app(scratch, sites="nosites", extra_args=(), env_extra=None):
     env = dict(os.environ, ANTHROPIC_API_KEY="test-key-not-real", ANTHROPIC_BASE_URL=FAKE, JOBSCRAPER_DIAG="1", DOTNET_ENVIRONMENT="Production")
     env.update(env_extra or {})
     log = open(os.path.join(scratch, "app.log"), "a", encoding="utf-8")
-    p = subprocess.Popen([os.path.join(app, EXE), f"--Ui:Url={BASE}", f"--Scraper:SitesDirectory={sites}", "--Scraper:TickSeconds=5", *extra_args],
+    p = subprocess.Popen([os.path.join(app, EXE), f"--Ui:Url={BASE}", f"--Scraper:SitesDirectory={sites}", "--Scraper:TickSeconds=5", "--Scraper:MinIntervalMinutes=1", *extra_args],
                          cwd=app, env=env, stdout=log, stderr=subprocess.STDOUT)
     for _ in range(240):
         try:
@@ -633,7 +633,7 @@ def cmd_ha(scratch):
     proxy_port, core_port = 5097, 5096
     env = {k: v for k, v in os.environ.items() if k != "ANTHROPIC_API_KEY"}
     env.update({
-        "Ui__Mode": "ingress", "Ui__IngressProxy": "127.0.0.1", "Ui__Url": BASE, "Scraper__TickSeconds": "5",
+        "Ui__Mode": "ingress", "Ui__IngressProxy": "127.0.0.1", "Ui__Url": BASE, "Scraper__TickSeconds": "5", "Scraper__MinIntervalMinutes": "1",
         "Scraper__Database": os.path.join(data, "jobscraper.db"), "Scraper__OutputCsv": os.path.join(data, "jobs.csv"),
         "Scraper__SitesDirectory": os.path.join(config, "base-sites"), "Scraper__ExtraSitesDirectory": os.path.join(config, "sites"),
         "Scraper__ExtraPresetsDirectory": os.path.join(config, "presets"),

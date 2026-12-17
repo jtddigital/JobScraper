@@ -1,2 +1,2 @@
 // Careers: careers.teva
-{ "name": "Teva", "company": "Teva", "preset": "eightfold", "vars": { "host": "www.careers.teva", "domain": "tevapharm.com" }, "intervalMinutes": 180 }
+{ "name": "Teva", "company": "Teva", "preset": "eightfold", "vars": { "host": "www.careers.teva", "domain": "tevapharm.com" } }

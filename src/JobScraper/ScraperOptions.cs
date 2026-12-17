@@ -25,8 +25,17 @@ public sealed class ScraperOptions
     /// </summary>
     public string OutputCsv { get; set; } = "output/jobs.csv";
 
-    /// <summary>Default minutes between polls of a site; a template's intervalMinutes overrides it.</summary>
-    public int DefaultIntervalMinutes { get; set; } = 60;
+    /// <summary>Default minutes between checks of a site (12 hours: twice a day); a template's intervalMinutes overrides it.</summary>
+    public int DefaultIntervalMinutes { get; set; } = 720;
+
+    /// <summary>
+    /// No site is checked more often than this, whatever its own intervalMinutes says (12 hours: at most twice a day).
+    /// Career sites refuse clients that ask too often; new jobs stay open for weeks, so twice a day loses nothing.
+    /// </summary>
+    public int MinIntervalMinutes { get; set; } = 720;
+
+    /// <summary>Minutes between checks of a site with this intervalMinutes (null: the default), never below the minimum.</summary>
+    public int IntervalFor(int? siteMinutes) => Math.Max(Math.Max(1, MinIntervalMinutes), siteMinutes ?? DefaultIntervalMinutes);
 
     /// <summary>How often the scheduler wakes to check which sites are due.</summary>
     public int TickSeconds { get; set; } = 30;

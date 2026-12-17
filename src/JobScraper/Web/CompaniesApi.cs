@@ -202,7 +202,7 @@ public static class CompaniesApi
             stats.TryGetValue(e.Name, out var st);
             runs.TryGetValue(e.Name, out var run);
             schedule.TryGetValue(e.Name, out var sch);
-            var interval = Math.Max(1, e.Template?.IntervalMinutes ?? e.IntervalMinutes ?? o.DefaultIntervalMinutes);
+            var interval = o.IntervalFor(e.Template?.IntervalMinutes ?? e.IntervalMinutes);
             var issues = Issues(e, run, sch.Last);
             return new
             {
@@ -228,7 +228,7 @@ public static class CompaniesApi
             applied = Sum(s => s.Applied), analyzed = Sum(s => s.Analyzed),
             ranToday = runs.Values.Count(r => r.LastRunUtc > now.AddDays(-1)),
             platforms = companies.GroupBy(c => c.preset ?? "custom").Select(g => new { preset = g.Key, count = g.Count() }).OrderByDescending(x => x.count),
-            defaultIntervalMinutes = o.DefaultIntervalMinutes,
+            defaultIntervalMinutes = o.IntervalFor(null), minIntervalMinutes = o.MinIntervalMinutes,
         };
         return new { summary, companies, orphans, fileErrors = snapshot.FileErrors, presets = catalog.Presets() };
     }
