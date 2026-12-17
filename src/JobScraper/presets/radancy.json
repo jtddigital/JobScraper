@@ -1,6 +1,8 @@
 {
   // Radancy / TalentBrew career sites (jobs.example.com/search-jobs, links like /job/<city>/<title>/<org>/<id>).
   // Uses the site's results endpoint, which returns 100 jobs per call as HTML inside JSON. Site needs vars: host.
+  // Big lists that can't stop at known jobs (Radancy lists aren't sorted newest first): read once a day, to send fewer requests.
+  "intervalMinutes": 1440,
   "type": "html",
   "request": {
     "url": "https://{{host}}/search-jobs/results?ActiveFacetID=0&CurrentPage=${page}&RecordsPerPage=${pageSize}&Distance=50&RadiusUnitType=0&ShowRadius=False&IsPagination=False&SearchResultsModuleName=Search+Results&SearchFiltersModuleName=Search+Filters&SortCriteria=0&SortDirection=0&SearchType=5",

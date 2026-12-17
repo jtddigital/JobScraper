@@ -3,7 +3,7 @@
   "type": "json",
   "request": { "url": "https://{{host}}/hcmRestApi/resources/latest/recruitingCEJobRequisitions?onlyData=true&expand=requisitionList&finder=findReqs;siteNumber={{site}},limit=${pageSize},offset=${offset},sortBy=POSTING_DATES_DESC" },
   "items": "items[0].requisitionList",
-  "pagination": { "pageSize": 25, "maxPages": 80, "total": "items[0].TotalJobsCount" },
+  "pagination": { "pageSize": 25, "maxPages": 80, "total": "items[0].TotalJobsCount", "quickPages": 2, "fullEveryHours": 72, "newestFirst": true },
   "fields": {
     "id": "Id",
     "title": "Title",

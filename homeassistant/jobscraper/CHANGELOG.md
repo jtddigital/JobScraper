@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.0.18
+
+- About half the requests to career sites, so they refuse JobScraper less often:
+  - Workday, SuccessFactors and Oracle: routine checks read only the newest jobs and stop at the first page with
+    nothing new (usually one request); the whole list is read every 3 days (Workday: was daily).
+  - No more extra request just to find the end of a list.
+  - Exact posting dates are looked up for at most 25 new jobs a check (a new company's first check used to make one
+    request per job, sometimes hundreds).
+  - Big lists that can't stop early (Eightfold, Phenom, Radancy, AbbVie) are read once a day instead of twice.
+- Jobs taken down from a Workday, SuccessFactors or Oracle site are noticed within 3 days (at the whole read).
+
 ## 1.0.17
 
 - *Diagnose and add* on the Companies screen: paste a careers page's address and JobScraper looks into it step by step

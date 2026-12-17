@@ -5,6 +5,7 @@
   "name": "AbbVie",
   "company": "AbbVie",
   "type": "html",
+  "intervalMinutes": 1440, // ~1,900 jobs in 5 listings, not sorted newest first: read once a day
   "request": {
     "url": "https://careers.abbvie.com/en/jobs?options=${partition}&page=${page}&size=48",
     "partitions": ["8", "9", "10", "11", "12"]

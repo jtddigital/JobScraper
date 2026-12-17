@@ -17,7 +17,7 @@ public sealed class SiteScraper(IHttpClientFactory httpFactory, ILogger<SiteScra
     /// Scrapes a site. <see cref="ScrapeResult.Listed"/> is everything the site listed (before the template's filters), and
     /// <see cref="ScrapeResult.Complete"/> is false when a listing stopped at its page limit, so it may have had more jobs.
     /// </summary>
-    public async Task<ScrapeResult> ScrapeFullAsync(SiteTemplate t, CancellationToken ct)
+    public async Task<ScrapeResult> ScrapeFullAsync(SiteTemplate t, CancellationToken ct, Func<JobPosting, bool>? known = null)
     {
         var parser = PageParsers.For(t);
         var http = httpFactory.CreateClient(HttpClientName);
@@ -30,7 +30,7 @@ public sealed class SiteScraper(IHttpClientFactory httpFactory, ILogger<SiteScra
         {
             if (n > 0 && t.Pagination?.DelayMs is > 0 and var d) await Task.Delay(d, ct);
             if (partitions.Count > 1) RunLog.Write($"Listing {n + 1} of {partitions.Count}: {partitions[n]}");
-            complete &= await ScrapeListingAsync(t, parser, http, partitions[n], results, ct);
+            complete &= await ScrapeListingAsync(t, parser, http, partitions[n], results, ct, known);
         }
 
         var listed = results.Values.ToList();
@@ -43,7 +43,7 @@ public sealed class SiteScraper(IHttpClientFactory httpFactory, ILogger<SiteScra
 
     /// <summary>Returns false when it stopped at the page limit rather than at the end of the listing.</summary>
     private async Task<bool> ScrapeListingAsync(SiteTemplate t, IPageParser parser, HttpClient http, string partition,
-        Dictionary<string, JobPosting> results, CancellationToken ct)
+        Dictionary<string, JobPosting> results, CancellationToken ct, Func<JobPosting, bool>? known)
     {
         var paging = t.Pagination;
         var pageSize = paging?.PageSize ?? 20;
@@ -66,11 +66,13 @@ public sealed class SiteScraper(IHttpClientFactory httpFactory, ILogger<SiteScra
             var parsed = parser.Parse(content, uri, t);
 
             var fresh = 0;
+            var unknown = 0;
             foreach (var fields in parsed.Items)
             {
                 var job = JobPosting.FromFields(t.Name, t.Company, fields);
                 if (string.IsNullOrWhiteSpace(job.Title)) continue;
                 if (seenInListing.Add(job.DedupeKey)) fresh++;
+                if (known is not null && !known(job)) unknown++;
                 results.TryAdd(job.DedupeKey, job);
             }
 
@@ -83,6 +85,16 @@ public sealed class SiteScraper(IHttpClientFactory httpFactory, ILogger<SiteScra
             offset += parsed.Items.Count;
             page++;
             if (parsed.Total is > 0 and var total && offset >= total) return true; // some APIs (Workday) send total only on page 1
+
+            // A short page is the last one: no request just to find an empty page.
+            if (parsed.Items.Count < pageSize && parsed.Total is null && (paging.ShortPageEnds || AsksForPageSize(t))) return true;
+
+            // A quick check of a newest-first listing: a page with nothing new means the rest is older, already known.
+            if (known is not null && paging.NewestFirst && unknown == 0)
+            {
+                RunLog.Write($"Stopped after page {i + 1}: nothing on it is new (the listing shows the newest jobs first)");
+                return false;
+            }
 
             if (paging.NextSelector is not null)
             {
@@ -106,7 +118,14 @@ public sealed class SiteScraper(IHttpClientFactory httpFactory, ILogger<SiteScra
     /// Call it only with jobs that are about to be recorded. Failed lookups leave a job as it was; after 5 failures in a row the
     /// remaining jobs are passed through unchanged (they keep the listing's values), so a broken detail URL cannot stall a poll.
     /// </summary>
-    public async Task<IReadOnlyList<JobPosting>> EnrichAsync(SiteTemplate t, IReadOnlyList<JobPosting> jobs, CancellationToken ct)
+    /// <summary>How many detail lookups a check may still make (<see cref="DetailSpec.MaxPerRun"/>).</summary>
+    public sealed class DetailBudget(int left)
+    {
+        public int Left { get; set; } = left;
+        public int Skipped { get; set; }
+    }
+
+    public async Task<IReadOnlyList<JobPosting>> EnrichAsync(SiteTemplate t, IReadOnlyList<JobPosting> jobs, CancellationToken ct, DetailBudget? budget = null)
     {
         if (t.Detail is not { } d || jobs.Count == 0) return jobs;
 
@@ -124,6 +143,13 @@ public sealed class SiteScraper(IHttpClientFactory httpFactory, ILogger<SiteScra
                 result.Add(job);
                 continue;
             }
+            if (budget is not null && budget.Left <= 0)
+            {
+                budget.Skipped++;
+                result.Add(job);
+                continue;
+            }
+            if (budget is not null) budget.Left--;
             if (looked++ > 0 && d.DelayMs > 0) await Task.Delay(d.DelayMs, ct);
             try
             {
@@ -286,6 +312,9 @@ public sealed class SiteScraper(IHttpClientFactory httpFactory, ILogger<SiteScra
         var exp = RetryBase * Math.Pow(2, attempt - 1);
         return exp * (0.75 + Random.Shared.NextDouble() * 0.5);
     }
+
+    private static bool AsksForPageSize(SiteTemplate t) =>
+        (t.Request.Url + t.Request.Body?.ToJsonString()).Contains("${pageSize}", StringComparison.Ordinal);
 
     private static bool UsesPagingTokens(SiteTemplate t)
     {
