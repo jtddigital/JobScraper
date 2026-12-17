@@ -213,12 +213,16 @@ many companies (on and off), jobs found and still posted, new in 24 hours and 7 
 are failing or found no jobs on their last run, and the job platforms in use (select one to list only its companies).
 Site files that can't be read are listed there too.
 
-* **The list:** each company's platform, status (OK, failing, settings problem, no jobs found, off, not run yet), jobs
-  still posted, new in 7 days, High matches, all jobs, when it was last checked and when it's next due. Find a company
-  by name, show only those with problems, turned off or added here, and sort by name, problems, jobs or new jobs.
+* **The list:** each company's platform, status (OK, failing, settings problem, paused, no jobs posted, off, not run
+  yet), jobs still posted, new in 7 days, High matches, all jobs, when it was last checked and when it's next due. Find
+  a company by name, show only those with problems, with no jobs posted, turned off or added here, and sort by name,
+  problems, jobs or new jobs. *No jobs posted* (the last check found none) has its own status and isn't counted as a
+  problem: the Companies button's dot is red only for failing companies and yellow only for paused ones.
 * **A company:** its jobs, its last run (jobs listed, new, how long it took, the last error), and its settings as in a
   site file (JSON) to change and save. *Try these settings* reads the site once and shows what it finds, saving
-  nothing. *Check now* runs it within a minute; *Show its jobs* filters the table to it; the switch turns it off.
+  nothing. *Check now* runs it within a minute; *Show its jobs* filters the table to it; the switch turns it off;
+  *Delete company* stops checking it (its jobs stay in the list). A job's company name, in the job's details, opens its
+  company's page.
 * **The run log** (on a company's page): every check, newest first, with when it ran, how many jobs it found (and listed
   before the site's filters), how many were new, how long it took, or the error. Select a successful run for the new
   jobs it found (select one to open it); select a failed run for the error and *What it tried*: each request and the
@@ -237,8 +241,11 @@ Site files that can't be read are listed there too.
   it's the right company (a guessed board name can belong to another company). A new company is checked right away.
 
 Companies added or changed here are kept in the database (so they survive updates of the Home Assistant app); the site
-files aren't changed. A company from a file that was changed here can go back to the file's settings, and one added
-here can be removed (its jobs stay in the list). A company's name can't change, since its jobs are recorded under it.
+files aren't changed. A company from a file that was changed here can go back to the file's settings. Deleting a
+company added here removes it; deleting one from a site file (built in, or your sites folder) marks it deleted here,
+since the file isn't changed, and it's listed under *Deleted companies* at the end of the list, where *Restore* brings
+it back with the file's settings. Either way its jobs stay in the list. A company's name can't change, since its jobs
+are recorded under it.
 
 ## Adding a site
 

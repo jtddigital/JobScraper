@@ -810,6 +810,7 @@ def cmd_companies(scratch):
         return {"name": name, "company": name, "type": "json", "request": {"url": f"{FAKE}{path}"}, "items": "jobs",
                 "fields": {"id": "id", "title": "title", "location": "location", "url": "url"}}
     json.dump(site("Fake Co", "/site/jobs.json"), open(os.path.join(sites, "fake.json"), "w"))
+    json.dump(site("Empty Co", "/site/empty"), open(os.path.join(sites, "empty.json"), "w"))
     json.dump(site("Down Co", "/site/broken"), open(os.path.join(sites, "down.json"), "w"))
     json.dump({"name": "Bad Preset Co", "preset": "nosuchpreset", "vars": {}}, open(os.path.join(sites, "badpreset.json"), "w"))
     open(os.path.join(sites, "broken.json"), "w").write("{ this is not json")
@@ -886,8 +887,27 @@ def cmd_companies(scratch):
         check(st == 200 and not f["enabled"] and f["changedHere"] and f["source"] == "shipped" and f["nextRunUtc"] is None, "a file's company turned off here")
         st, r = http("/api/companies/remove", {"name": "Fake Co"})
         check(st == 200 and r["result"] == "reverted" and co("Fake Co")["enabled"], "undoing goes back to the file's settings")
-        st, r = http("/api/companies/remove", {"name": "Added Co"})
-        check(st == 200 and r["result"] == "removed" and co("Added Co") is None, "a company added here can be removed")
+        st, r = http("/api/companies/delete", {"name": "Added Co"})
+        check(st == 200 and r["result"] == "removed" and co("Added Co") is None, "a company added here can be deleted")
+
+        # A company from a site file can be deleted too (marked here) and restored.
+        st, r = http("/api/companies/delete", {"name": "Fake Co"})
+        d = companies()
+        check(st == 200 and r["result"] == "deleted" and co("Fake Co") is None, f"a file's company can be deleted ({st} {r})")
+        check(any(x["name"] == "Fake Co" and x["jobs"] > 0 for x in d["deleted"]) and not any(o["site"] == "Fake Co" for o in d["orphans"]),
+              "it's listed as deleted, with its jobs kept")
+        st, r = http("/api/companies/run", {"name": "Fake Co"})
+        check(st == 400, "a deleted company isn't checked")
+        st, r = http("/api/companies/restore", {"name": "Fake Co"})
+        check(st == 200 and co("Fake Co") is not None and not companies()["deleted"], "and it can be restored")
+
+        # No jobs posted is its own status: not a problem, not in the roll-up.
+        http("/api/companies/run", {"name": "Empty Co"})
+        e = wait_for(lambda: (c := co("Empty Co")) and c["run"] and c, 60, "Empty Co checked")
+        check(bool(e) and e["worst"] == "nojobs", f"a company with no jobs posted has its own status ({e and e['worst']})")
+        st = http("/api/companies/status")[1]
+        check(st["noJobs"] >= 1 and "Empty Co" not in st["failingNames"], f"the roll-up doesn't count it as a problem ({st['state']}, noJobs {st['noJobs']})")
+        check(companies()["summary"]["noJobs"] >= 1, "the summary counts it apart")
         orphans = companies()["orphans"]
         check(any(o["site"] == "Added Co" and o["jobs"] > 0 for o in orphans), "its jobs stay, listed as no longer set up")
 

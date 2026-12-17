@@ -20,8 +20,13 @@ public sealed record SiteEntry(
 /// <summary>A site file that couldn't be read at all.</summary>
 public sealed record SiteFileError(string File, string Message);
 
+/// <summary>A company from a site file that was deleted on the Companies screen (its file can't be changed; it can be restored).</summary>
+public sealed record DeletedCompany(string Name, string? Company, string Source, string? File);
+
 public sealed record CatalogSnapshot(IReadOnlyList<SiteEntry> Entries, IReadOnlyList<SiteFileError> FileErrors, IReadOnlyDictionary<string, JsonObject> Presets)
 {
+    public IReadOnlyList<DeletedCompany> Deleted { get; init; } = [];
+
     public IReadOnlyList<SiteTemplate> Templates => [.. Entries.Where(e => e.Template is not null).Select(e => e.Template!)];
 
     public SiteEntry? Find(string name) => Entries.FirstOrDefault(e => e.Name.Equals(name.Trim(), StringComparison.OrdinalIgnoreCase));
@@ -86,6 +91,7 @@ public sealed class SiteCatalog(JobDb db, TemplateLoader loader, IOptions<Scrape
         ReadDir(ResolvePath(o.SitesDirectory), "shipped");
         if (!string.IsNullOrWhiteSpace(o.ExtraSitesDirectory)) ReadDir(ResolvePath(o.ExtraSitesDirectory), "yours");
 
+        var deleted = new List<DeletedCompany>();
         foreach (var (name, json) in CustomRows())
         {
             JsonObject raw;
@@ -99,12 +105,19 @@ public sealed class SiteCatalog(JobDb db, TemplateLoader loader, IOptions<Scrape
                 continue;
             }
             byName.TryGetValue(name, out var file);
+            if (raw["deleted"] is JsonValue dv && dv.TryGetValue<bool>(out var isDeleted) && isDeleted)
+            {
+                // A company from a file, deleted here: not listed or checked.
+                byName.Remove(name);
+                if (file is not null) deleted.Add(new DeletedCompany(file.Name, file.Company, file.Source, file.File));
+                continue;
+            }
             byName[name] = Entry(raw, presets, file?.Source ?? "app", file?.File, file is not null, AppSource);
         }
 
         var entries = byName.Values.OrderBy(e => e.Company ?? e.Name, StringComparer.OrdinalIgnoreCase).ToList();
         LogProblems(entries, fileErrors);
-        return new CatalogSnapshot(entries, fileErrors, presets);
+        return new CatalogSnapshot(entries, fileErrors, presets) { Deleted = [.. deleted.OrderBy(d => d.Company ?? d.Name, StringComparer.OrdinalIgnoreCase)] };
     }
 
     private static SiteEntry Entry(JsonObject raw, IReadOnlyDictionary<string, JsonObject> presets, string source, string? file, bool changedHere, string sourceFile)
@@ -202,6 +215,32 @@ public sealed class SiteCatalog(JobDb db, TemplateLoader loader, IOptions<Scrape
         using var c = db.Open();
         if (JobDb.Exec(c, "DELETE FROM custom_sites WHERE name = $n", null, ("$n", name.Trim())) == 0) return null;
         return e is { ChangedHere: true } ? "reverted" : "removed";
+    }
+
+    /// <summary>
+    /// Deletes a company: one added here is removed; one from a site file is marked deleted here (the file is part of the
+    /// app and isn't changed) and can be restored. Either way it's no longer checked, and its jobs stay in the list.
+    /// </summary>
+    public string Delete(string name)
+    {
+        var e = Load().Find(name) ?? throw new CompanyException("That company no longer exists.");
+        if (e.Source == "app")
+        {
+            using var c = db.Open();
+            JobDb.Exec(c, "DELETE FROM custom_sites WHERE name = $n", null, ("$n", e.Name));
+            return "removed";
+        }
+        Upsert(e.Name, new JsonObject { ["name"] = e.Name, ["deleted"] = true });
+        return "deleted";
+    }
+
+    /// <summary>Brings back a company from a site file that was deleted here, with the file's settings.</summary>
+    public void Restore(string name)
+    {
+        if (!Load().Deleted.Any(d => d.Name.Equals(name.Trim(), StringComparison.OrdinalIgnoreCase)))
+            throw new CompanyException("That company isn't deleted.");
+        using var c = db.Open();
+        JobDb.Exec(c, "DELETE FROM custom_sites WHERE name = $n", null, ("$n", name.Trim()));
     }
 
     private void Upsert(string name, JsonObject raw)

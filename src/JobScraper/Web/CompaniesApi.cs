@@ -42,6 +42,10 @@ public static class CompaniesApi
         }));
         api.MapPost("/companies/enable", (SiteCatalog catalog, CompanyNameRequest req) =>
             Change(() => new { saved = catalog.SetEnabled(req.Name ?? "", req.Enabled ?? true).Name }));
+        api.MapPost("/companies/delete", (SiteCatalog catalog, CompanyNameRequest req) =>
+            Change(() => new { result = catalog.Delete(req.Name ?? "") }));
+        api.MapPost("/companies/restore", (SiteCatalog catalog, CompanyNameRequest req) =>
+            Change(() => { catalog.Restore(req.Name ?? ""); catalog.RequestRun(req.Name!.Trim()); return new { restored = req.Name.Trim() }; }));
         api.MapPost("/companies/remove", (SiteCatalog catalog, CompanyNameRequest req) =>
             Change(() => new { result = catalog.Remove(req.Name ?? "") ?? throw new CompanyException("Nothing was saved here for that company.") }));
         api.MapPost("/companies/run", (SiteCatalog catalog, CompanyNameRequest req) => Change(() =>
@@ -139,7 +143,7 @@ public static class CompaniesApi
         if (run is { Failures: > 0 })
             issues.Add(new Issue("error", $"Last run failed{(run.Failures > 1 ? $" ({run.Failures} times in a row)" : "")}: {run.Error}"));
         else if (e.Enabled && run is { Found: 0 })
-            issues.Add(new Issue("warn", run.Listed > 0
+            issues.Add(new Issue("nojobs", run.Listed > 0
                 ? $"Its last run listed {run.Listed} jobs, but its filters kept none."
                 : "Its last run found no jobs: the site may have changed, or has no openings."));
         if (run is { Failures: 0, Complete: false })
@@ -151,7 +155,7 @@ public static class CompaniesApi
 
     private static string Worst(List<Issue> issues) =>
         issues.Count == 0 ? "ok" : issues.Any(i => i.Level == "error") ? "error" : issues.Any(i => i.Level == "paused") ? "paused"
-            : issues.Any(i => i.Level == "warn") ? "warn" : "info";
+            : issues.Any(i => i.Level == "warn") ? "warn" : issues.Any(i => i.Level == "nojobs") ? "nojobs" : "info";
 
     /// <summary>Platforms JobScraper is leaving alone, with how many companies each holds up.</summary>
     private static object Pauses(SiteCatalog catalog) => HostGroups.Active.Select(p => new
@@ -178,12 +182,13 @@ public static class CompaniesApi
             return (Name: e.Company ?? e.Name, Worst: Worst(issues), Ran: run is not null || sch.Last is not null);
         }).ToList();
         var failing = on.Where(c => c.Worst == "error").Select(c => c.Name).OrderBy(n => n, StringComparer.OrdinalIgnoreCase).ToList();
-        var empty = on.Where(c => c.Worst == "warn").Select(c => c.Name).OrderBy(n => n, StringComparer.OrdinalIgnoreCase).ToList();
+        // Companies with no jobs posted have their own status and don't count here.
+        var empty = on.Where(c => c.Worst == "nojobs").Select(c => c.Name).OrderBy(n => n, StringComparer.OrdinalIgnoreCase).ToList();
         var paused = on.Count(c => c.Worst == "paused");
-        var state = failing.Count > 0 || snapshot.FileErrors.Count > 0 ? "error" : empty.Count > 0 || paused > 0 ? "warn" : on.Any(c => c.Ran) ? "ok" : "none";
+        var state = failing.Count > 0 || snapshot.FileErrors.Count > 0 ? "error" : paused > 0 ? "warn" : on.Any(c => c.Ran) ? "ok" : "none";
         return new
         {
-            state, companies = on.Count, ok = on.Count(c => c.Worst is "ok" or "info" && c.Ran), notRun = on.Count(c => !c.Ran),
+            state, companies = on.Count, ok = on.Count(c => c.Worst is "ok" or "info" or "nojobs" && c.Ran), notRun = on.Count(c => !c.Ran),
             failing = failing.Count, noJobs = empty.Count, fileErrors = snapshot.FileErrors.Count,
             failingNames = failing.Take(5), noJobsNames = empty.Take(5), paused, pauses = Pauses(catalog),
         };
@@ -214,7 +219,12 @@ public static class CompaniesApi
             };
         }).ToList();
 
-        var configured = snapshot.Entries.Select(e => e.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var configured = snapshot.Entries.Select(e => e.Name).Concat(snapshot.Deleted.Select(d => d.Name)).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var deleted = snapshot.Deleted.Select(d =>
+        {
+            stats.TryGetValue(d.Name, out var st);
+            return new { name = d.Name, company = d.Company ?? d.Name, source = d.Source, file = d.File, jobs = st?.Jobs ?? 0, open = st?.Open ?? 0 };
+        }).ToList();
         var orphans = stats.Where(kv => !configured.Contains(kv.Key))
             .Select(kv => new { site = kv.Key, jobs = kv.Value.Jobs, open = kv.Value.Open, lastFoundUtc = kv.Value.LastFoundUtc }).OrderBy(x => x.site).ToList();
 
@@ -223,6 +233,7 @@ public static class CompaniesApi
         {
             companies = companies.Count, on = companies.Count(c => c.enabled), off = companies.Count(c => !c.enabled),
             failing = companies.Count(c => c.worst == "error"), warnings = companies.Count(c => c.worst == "warn"),
+            noJobs = companies.Count(c => c.worst == "nojobs"),
             paused = companies.Count(c => c.worst == "paused"), pauses = Pauses(catalog),
             jobs = Sum(s => s.Jobs), open = Sum(s => s.Open), new24h = Sum(s => s.New24h), new7d = Sum(s => s.New7d), high = Sum(s => s.High),
             applied = Sum(s => s.Applied), analyzed = Sum(s => s.Analyzed),
@@ -230,6 +241,6 @@ public static class CompaniesApi
             platforms = companies.GroupBy(c => c.preset ?? "custom").Select(g => new { preset = g.Key, count = g.Count() }).OrderByDescending(x => x.count),
             defaultIntervalMinutes = o.IntervalFor(null), minIntervalMinutes = o.MinIntervalMinutes,
         };
-        return new { summary, companies, orphans, fileErrors = snapshot.FileErrors, presets = catalog.Presets() };
+        return new { summary, companies, orphans, deleted, fileErrors = snapshot.FileErrors, presets = catalog.Presets() };
     }
 }

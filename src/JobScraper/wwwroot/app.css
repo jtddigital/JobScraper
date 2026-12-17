@@ -713,3 +713,8 @@ a.btn { text-decoration: none; display: inline-flex; align-items: center; }
 
 /* The Companies button's status dot */
 #btn-companies .dot { margin-right: 7px; vertical-align: 0; }
+.dot.nojobs { background: transparent; box-shadow: inset 0 0 0 2px var(--muted); }
+.co-issue.nojobs { color: var(--muted); }
+.company-link { padding: 0; font: inherit; color: var(--accent); text-align: left; }
+.co-deleted { list-style: none; padding: 0; margin: 6px 0; }
+.co-deleted li { padding: 3px 0; }
