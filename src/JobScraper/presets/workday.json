@@ -6,11 +6,17 @@
   "request": {
     "method": "POST",
     "url": "https://{{tenant}}.{{wd}}.myworkdayjobs.com/wday/cxs/{{tenant}}/{{site}}/jobs",
-    "headers": { "Accept": "application/json" },
+    // What Workday's own job search page sends. Workday's Cloudflare front refuses requests that look less like a browser.
+    "headers": {
+      "Accept": "application/json",
+      "Content-Type": "application/json",
+      "Origin": "https://{{tenant}}.{{wd}}.myworkdayjobs.com",
+      "Referer": "https://{{tenant}}.{{wd}}.myworkdayjobs.com/en-US/{{site}}"
+    },
     "body": { "appliedFacets": {}, "limit": "${pageSize}", "offset": "${offset}", "searchText": "{{search}}" }
   },
   "items": "jobPostings",
-  "pagination": { "pageSize": 20, "maxPages": 100, "total": "total", "delayMs": 750 },
+  "pagination": { "pageSize": 20, "maxPages": 100, "total": "total", "delayMs": 1000 },
   "fields": {
     "id": "externalPath",
     "title": "title",
@@ -23,6 +29,7 @@
   "detail": {
     "url": "https://{{tenant}}.{{wd}}.myworkdayjobs.com/wday/cxs/{{tenant}}/{{site}}${id}",
     "when": { "posted": "^$|\\+" },
+    "delayMs": 1000,
     "fields": { "posted": "jobPostingInfo.startDate" }
   }
 }

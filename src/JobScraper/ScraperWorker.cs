@@ -79,9 +79,13 @@ public sealed class ScraperWorker(
 
                 _ = Task.Run(async () =>
                 {
+                    // One site per job platform at a time (all Workday tenants share Workday's limits), then a free slot.
+                    IDisposable lane;
                     try
                     {
-                        await gate.WaitAsync(stoppingToken);
+                        lane = await HostGroups.EnterAsync(HostGroups.KeyOf(site.Request.Url), stoppingToken);
+                        try { await gate.WaitAsync(stoppingToken); }
+                        catch (OperationCanceledException) { lane.Dispose(); throw; }
                     }
                     catch (OperationCanceledException)
                     {
@@ -89,7 +93,7 @@ public sealed class ScraperWorker(
                         return;
                     }
                     try { await RunSiteAsync(site, stoppingToken); }
-                    finally { gate.Release(); _running.TryRemove(site.Name, out _); }
+                    finally { gate.Release(); lane.Dispose(); _running.TryRemove(site.Name, out _); }
                 }, stoppingToken);
             }
             status.NextDueUtc = enabled.Select(s => _nextRun.TryGetValue(s.Name, out var d) ? d : (DateTime?)null).Where(d => d > now).Min();

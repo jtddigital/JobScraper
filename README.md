@@ -60,6 +60,9 @@ depend on the page being open, and stopping JobScraper stops both. In the page y
 
 * **Automate what happens when new jobs are found** under *Automation* in the header: screen new titles
   automatically, and send notifications to your phone (see [Automation](#automation-screening-and-notifications)).
+* **On a phone** (in the Home Assistant app, or a narrow browser window) the jobs are shown as cards: title, company
+  and location, dates, title match and fit, with the star on the left and your ✓ / ✕ marks on the right. *Sort & filter*
+  opens the column sorts and filters; the header's summary and buttons scroll sideways; panels fill the screen.
 
 The UI has no login, so it only serves this machine: it listens on localhost and refuses requests that don't come from
 the page itself or that name another host. Change the address with `Ui:Url` in `appsettings.json`, or set
@@ -356,6 +359,17 @@ sites are picked up without a restart; a broken file is logged and skipped.
 `posted` can be any date format a site uses (ISO, "Dec 15, 2026", epoch, "Posted 3 Days Ago", ...); it is turned into
 `DaysSincePosted` when the job is recorded. `detail` lookups run only for jobs about to be recorded, so each job costs one
 extra request, once; the first poll of a large site makes many (Workday's "30+ days" jobs, for example), later polls few.
+
+**When a site refuses (HTTP 429).** Sites on one job platform share its limits (every Workday company is a
+`*.myworkdayjobs.com` site), so JobScraper checks one company per platform at a time, with a second between pages. A
+refused request is retried up to 3 times after the wait the site asks for (`Retry-After`), or about 4, 8 and 16 seconds
+with some randomness when it doesn't say; if the site still refuses, the company is marked failed for this run, the
+platform is left alone for 3 minutes, and the next run tries again. Detail lookups stop for the run at the first refusal.
+Workday sits behind Cloudflare, whose bot check can refuse .NET's HTTP client (a "Just a moment..." page with HTTP 429 or
+403, even on the first request) while a browser on the same machine gets in. Requests look like a browser's (user agent,
+language, HTTP/2, Workday's own `Origin`/`Referer`), and when the bot check still answers and `curl` is installed (it is
+in the Home Assistant app, and on Windows 10 and later), the request is sent again with curl; if curl gets through, that
+platform's requests go through curl for the next 6 hours. The Companies screen shows which check stopped a company.
 
 Field object properties: `path` (alias `selector`), `attr` (html: read an attribute such as `href`; relative links are made absolute),
 `regex` (first capture group is kept), `transform` (`date`, `epochMs`, `epochS`, `absoluteUrl`, `lower`, `upper`),

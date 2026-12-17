@@ -89,8 +89,13 @@ static void AddServices(IServiceCollection services, IConfiguration config, IHos
             http.Timeout = TimeSpan.FromSeconds(o.RequestTimeoutSeconds);
             http.DefaultRequestHeaders.UserAgent.ParseAdd(o.UserAgent);
             http.DefaultRequestHeaders.Accept.ParseAdd("application/json, text/html;q=0.9, */*;q=0.8");
+            http.DefaultRequestHeaders.AcceptLanguage.ParseAdd("en-US,en;q=0.9");
+            // Offer HTTP/2 the way browsers and curl do (h2 first in the TLS handshake); sites without it get HTTP/1.1.
+            http.DefaultRequestVersion = HttpVersion.Version20;
+            http.DefaultVersionPolicy = HttpVersionPolicy.RequestVersionOrLower;
         })
-        .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { AutomaticDecompression = DecompressionMethods.All });
+        .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { AutomaticDecompression = DecompressionMethods.All })
+        .AddHttpMessageHandler(sp => new BotCheckFallbackHandler(sp.GetRequiredService<ILogger<BotCheckFallbackHandler>>()));
 
     services.AddHttpClient(JobScraper.Companies.BoardFinder.HttpClientName, (sp, http) =>
         {

@@ -16,13 +16,14 @@ RUN dotnet publish src/JobScraper/JobScraper.csproj -c Release -a "$(cat /tmp/ar
  && cp src/JobScraper/*/context.example.md /app/ai/ \
  && rm -f /app/appsettings.Development.json
 
-# Stage 2: the ASP.NET runtime (Ubuntu, with ICU for dates in any culture) and the time zone database.
+# Stage 2: the ASP.NET runtime (Ubuntu, with ICU for dates in any culture), the time zone database, and curl (used when a
+# career site's Cloudflare bot check refuses .NET's own HTTP client but lets curl through).
 FROM mcr.microsoft.com/dotnet/aspnet:10.0
 ARG BUILD_VERSION=1.0.0
 ARG BUILD_ARCH=amd64
 LABEL io.hass.version="${BUILD_VERSION}" io.hass.type="app" io.hass.arch="${BUILD_ARCH}"
 RUN apt-get update \
- && apt-get install -y --no-install-recommends tzdata \
+ && apt-get install -y --no-install-recommends tzdata curl ca-certificates \
  && rm -rf /var/lib/apt/lists/*
 
 # Everything that lasts lives in /data (database, API key and settings, resume and context, exports), so it survives

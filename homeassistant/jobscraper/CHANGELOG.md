@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.0.9
+
+- Works on a phone: on an iPhone (or any narrow screen) jobs are cards, *Sort & filter* opens the column sorts and
+  filters, the header scrolls sideways, and panels and dialogs fill the screen. Fields no longer make iOS zoom in.
+- Workday sites refusing with HTTP 429: companies on one platform are checked one at a time, a second apart per page;
+  refusals are retried with growing, randomized waits and then the platform is left alone for a few minutes; requests
+  look like a browser's. When Cloudflare's bot check refuses the app's own HTTP client, the request is retried with curl
+  (now in the app), and that platform keeps using curl for 6 hours if it works.
+
 ## 1.0.8
 
 - New job platform: Teamtailor (`<company>.teamtailor.com`, `<company>.na.teamtailor.com`, or a company's own domain

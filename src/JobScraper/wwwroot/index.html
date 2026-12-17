@@ -2,7 +2,9 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#1c1c1a" media="(prefers-color-scheme: dark)">
   <title>JobScraper</title>
   <link rel="stylesheet" href="app.css">
 </head>
@@ -36,6 +38,7 @@
     <button type="button" id="view-delete" class="link" hidden>Delete view</button>
     <span class="hint">Click a column name to sort (again to reverse, a third time to stop); Shift+click adds a column.
       Text filters: <i>remote, boston</i> matches either; <i>"er"</i> in quotes matches only the whole word.</span>
+    <button type="button" id="f-columns" class="btn phone-only" aria-expanded="false" aria-controls="col-filters">Sort &amp; filter</button>
     <button type="button" id="new-jobs" class="btn new-jobs" hidden></button>
     <button type="button" id="f-reset" class="link">Reset filters</button>
   </section>
@@ -43,7 +46,7 @@
   <main>
     <div class="table-wrap">
       <table class="jobs">
-        <thead>
+        <thead id="col-filters">
           <tr>
             <th class="c-star" data-col="star">
               <button type="button" class="sort" data-sort="star" title="Sort by shortlist">&#9733;<i></i></button>
