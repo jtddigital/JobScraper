@@ -18,6 +18,7 @@ public static class HostGroups
     /// <summary>The platform a host belongs to: its registrable domain (nvidia.wd5.myworkdayjobs.com is myworkdayjobs.com).</summary>
     public static string Key(string host)
     {
+        if (System.Net.IPAddress.TryParse(host, out _)) return host;
         var parts = host.TrimEnd('.').ToLowerInvariant().Split('.');
         if (parts.Length <= 2) return string.Join('.', parts);
         // Two-part public suffixes such as co.uk and com.au keep one more label.
@@ -45,6 +46,10 @@ public static class HostGroups
         if (CoolUntil.TryGetValue(Key(host), out var until) && until > DateTime.UtcNow)
             await Task.Delay(until - DateTime.UtcNow, ct);
     }
+
+    /// <summary>How much longer this host's platform is being left alone, or null.</summary>
+    public static TimeSpan? CoolingFor(string host) =>
+        CoolUntil.TryGetValue(Key(host), out var until) && until > DateTime.UtcNow ? until - DateTime.UtcNow : null;
 
     /// <summary>Only for tests.</summary>
     public static void Reset() => CoolUntil.Clear();

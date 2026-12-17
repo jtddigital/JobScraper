@@ -105,6 +105,8 @@ public sealed class ScraperWorker(
     {
         var started = DateTime.UtcNow;
         status.Polling();
+        var log = RunLog.Begin();
+        log.Add($"Checking {site.Name} ({site.Request.Method.ToUpperInvariant()} {site.Request.Url})");
         try
         {
             var scrape = await scraper.ScrapeFullAsync(site, ct);
@@ -113,6 +115,8 @@ public sealed class ScraperWorker(
             // Detail lookups (e.g. exact posting dates) are only made for jobs about to be recorded, and recorded in
             // batches so a long first run (every job is new) saves its progress as it goes.
             var known = store.Known(site.Name);
+            var fresh = jobs.Count(j => !known.Contains(j));
+            log.Add(fresh == 0 ? "No new jobs: every one is already in the list" : $"{fresh} not in the list yet; recording them");
             var added = 0;
             foreach (var batch in jobs.Where(j => !known.Contains(j)).Chunk(100))
             {
@@ -126,6 +130,8 @@ public sealed class ScraperWorker(
             logger.LogInformation("{Site}: {Found} jobs found, {New} new ({Ms} ms)",
                 site.Name, jobs.Count, added, (int)(DateTime.UtcNow - started).TotalMilliseconds);
             health.Succeeded(site.Name, jobs.Count, scrape.Listed.Count, added, scrape.Complete, (int)(DateTime.UtcNow - started).TotalMilliseconds);
+            log.Add($"Done: {jobs.Count} jobs, {added} new");
+            health.Record(site.Name, started, DateTime.UtcNow, true, jobs.Count, scrape.Listed.Count, added, scrape.Complete, null, log.ToString());
             if (jobs.Count == 0)
                 logger.LogWarning("{Site}: template matched zero jobs - the site may have changed ({File})", site.Name, site.SourceFile);
             if (added > 0) events.OnJobsAdded();
@@ -154,6 +160,12 @@ public sealed class ScraperWorker(
             logger.LogError("{Site}: scrape failed: {Error}", site.Name, ex.Message);
             status.Failed(site.Name, ex.Message);
             health.Failed(site.Name, ex.Message, (int)(DateTime.UtcNow - started).TotalMilliseconds);
+            log.Add($"Failed: {ex.Message}" + (ex is HttpRequestException or TaskCanceledException ? "" : $" ({ex.GetType().Name})"));
+            health.Record(site.Name, started, DateTime.UtcNow, false, null, null, null, null, ex.Message, log.ToString());
+        }
+        finally
+        {
+            RunLog.End();
         }
     }
 

@@ -251,5 +251,13 @@ public sealed class JobDb
           site TEXT PRIMARY KEY COLLATE NOCASE, last_run_utc TEXT, last_ok_utc TEXT, ms INTEGER,
           found INTEGER, listed INTEGER, added INTEGER, complete INTEGER,
           error TEXT, error_utc TEXT, failures INTEGER NOT NULL DEFAULT 0) WITHOUT ROWID;
+
+        -- Every scheduled run of a site (the Companies screen's run log): what it found or why it failed, and the steps it
+        -- took. The jobs a run added are the site's jobs first seen between started_utc and finished_utc.
+        CREATE TABLE IF NOT EXISTS site_runs(
+          id INTEGER PRIMARY KEY, site TEXT NOT NULL COLLATE NOCASE, started_utc TEXT NOT NULL, finished_utc TEXT NOT NULL,
+          ms INTEGER, ok INTEGER NOT NULL, found INTEGER, listed INTEGER, added INTEGER, complete INTEGER,
+          error TEXT, log TEXT);
+        CREATE INDEX IF NOT EXISTS site_runs_site ON site_runs(site, id);
         """;
 }

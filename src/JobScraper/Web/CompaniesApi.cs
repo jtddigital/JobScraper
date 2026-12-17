@@ -24,6 +24,13 @@ public static class CompaniesApi
     {
         api.MapGet("/companies", (SiteCatalog catalog, SiteHealth health, IOptions<ScraperOptions> o) => Results.Ok(List(catalog, health, o.Value)));
 
+        // The run log: a company's recent runs, and one run's steps and the jobs it added.
+        api.MapGet("/companies/runs", (SiteHealth health, string name) => Results.Ok(new { runs = health.RunLog(name) }));
+        api.MapGet("/companies/runs/{id:long}", (SiteHealth health, long id) =>
+            health.RunDetail(id) is { } d
+                ? Results.Ok(new { run = d.Run, site = d.Site, log = d.Log, jobs = d.Jobs, more = d.Run.Added > d.Jobs.Count })
+                : Results.NotFound(new { error = "That run is no longer in the log." }));
+
         api.MapPost("/companies", (SiteCatalog catalog, CompanySaveRequest req) => Change(() =>
         {
             var raw = Parse(req.Json);
