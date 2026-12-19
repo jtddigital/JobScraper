@@ -350,6 +350,27 @@
       </form>
       <p class="muted small" id="key-order"></p>
     </section>
+    <section class="auto-card" id="adzuna-card">
+      <h3>Adzuna job search</h3>
+      <p class="muted small">Adzuna gathers job listings from many job boards and offers a free API for personal job searching.
+        Create an app at <b>developer.adzuna.com</b> for an app ID and key, then add searches below. Their jobs come in as the
+        company <i>Adzuna</i>; a job that's already in your list from a company's own site isn't added again.</p>
+      <p id="az-status" class="key-status"></p>
+      <form id="az-key-form" autocomplete="off" novalidate>
+        <div class="co-grid">
+          <label class="field"><span>App ID</span><input type="text" id="az-id" autocomplete="off" spellcheck="false"></label>
+          <label class="field"><span>App key</span><input type="password" id="az-key" autocomplete="off" spellcheck="false"></label>
+        </div>
+        <div class="ctx-bar">
+          <span id="az-result" class="ctx-status" aria-live="polite"></span>
+          <span class="spacer"></span>
+          <button type="button" class="btn" id="az-check">Check</button>
+          <button type="button" class="btn danger" id="az-remove" hidden>Remove</button>
+          <button type="submit" class="btn primary" id="az-save">Save key</button>
+        </div>
+      </form>
+      <div id="az-searches"></div>
+    </section>
 
     <section class="auto-card">
       <form id="ai-form" novalidate>

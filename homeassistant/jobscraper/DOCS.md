@@ -29,6 +29,14 @@ your key (from the Claude Console, under **API keys**). The page shows only its 
 key** verifies it for free. Alternatively, enter the key in the app's **Configuration** tab (*Anthropic API key*); a key
 saved in Settings wins over that one.
 
+## Adzuna job search (optional)
+
+Adzuna gathers job listings from many job boards and has a free API for personal job searching. Create an app at
+developer.adzuna.com, then enter its **app ID** and **app key** in the app's **Settings** (or in the **Configuration**
+tab: *Adzuna app ID* and *Adzuna app key*; ones saved in Settings win), and add your searches there. Their jobs come in
+as the company *Adzuna*. A job that's already in your list from a company's own site isn't added again, and when a
+company site later lists a job Adzuna found first, the company's copy replaces it.
+
 ## Options
 
 | Option | |

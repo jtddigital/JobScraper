@@ -17,6 +17,13 @@ public sealed class SiteTemplate
 
     public bool Enabled { get; set; } = true;
 
+    /// <summary>
+    /// A job search across many job boards (Adzuna): its jobs are often copies of jobs other sites list. A job already in
+    /// the list from another site isn't added again, a company site's later copy replaces this one, and jobs aren't marked
+    /// "no longer posted" when they leave the search.
+    /// </summary>
+    public bool Aggregator { get; set; }
+
     /// <summary>Overrides the global poll interval for this site.</summary>
     public int? IntervalMinutes { get; set; }
 
@@ -68,6 +75,9 @@ public sealed class RequestSpec
 
     /// <summary>Optional JSON body (for POST APIs such as Workday). May contain <c>${page}</c>/<c>${offset}</c>/<c>${pageSize}</c>.</summary>
     public JsonNode? Body { get; set; }
+
+    /// <summary>Credentials added only when the request is sent (never in the template or logs): "adzuna".</summary>
+    public string? Auth { get; set; }
 
     /// <summary>
     /// Optional: run the listing once per value, substituting <c>${partition}</c> in the URL/body, and merge the results.

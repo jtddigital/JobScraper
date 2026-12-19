@@ -2226,6 +2226,8 @@ function openSettings() {
   $("#settings").hidden = false;
   syncScrim();
   loadSettings();
+  adz.rows = null;
+  loadAdzuna();
   $("#settings").focus();
 }
 
@@ -2574,7 +2576,7 @@ const comp = { data: null, view: "list", name: null, q: "", show: "all", sort: "
 
 const PLATFORM_NAMES = { greenhouse: "Greenhouse", lever: "Lever", ashby: "Ashby", workday: "Workday", smartrecruiters: "SmartRecruiters",
   workable: "Workable", bamboohr: "BambooHR", jobvite: "Jobvite", rippling: "Rippling", paylocity: "Paylocity", ukg: "UKG",
-  oracle: "Oracle", phenom: "Phenom", teamtailor: "Teamtailor", icims: "iCIMS", "icims-site": "iCIMS (own site)", xml: "Custom (XML)", eightfold: "Eightfold", successfactors: "SuccessFactors", radancy: "Radancy",
+  oracle: "Oracle", phenom: "Phenom", teamtailor: "Teamtailor", adzuna: "Adzuna", icims: "iCIMS", "icims-site": "iCIMS (own site)", xml: "Custom (XML)", eightfold: "Eightfold", successfactors: "SuccessFactors", radancy: "Radancy",
   json: "Custom (JSON)", html: "Custom (HTML)", custom: "Custom" };
 const platformName = (p) => PLATFORM_NAMES[p] ?? p ?? "Custom";
 const SOURCE_NAMES = { shipped: "built in", yours: "your sites folder", app: "added here" };
@@ -3200,6 +3202,96 @@ $("#btn-companies").addEventListener("click", openCompanies);
 
 // While the screen is open, keep its runs current.
 setInterval(() => { if (!$("#companies-panel").hidden && comp.view !== "add") loadCompanies(); }, 15000);
+
+
+// ---------- settings: Adzuna ----------
+
+const adz = { data: null, rows: null };
+
+async function loadAdzuna() {
+  try { adz.data = await api("api/settings/adzuna"); } catch { return; }
+  if (!adz.rows) adz.rows = adz.data.searches.searches.map((s) => ({ ...s }));
+  renderAdzuna();
+}
+
+function renderAdzuna() {
+  const d = adz.data;
+  if (!d) return;
+  const k = d.key;
+  $("#az-status").innerHTML = k.source === "None"
+    ? `<span class="muted">No Adzuna key yet.</span>`
+    : `Using <b>${esc(k.sourceText)}</b> (app ${esc(k.appId ?? "")}, key ending ${esc(k.keyLast4 ?? "")}).` +
+      (k.saved && k.homeAssistantOptionSet ? ` <span class="muted">The Home Assistant option is set too; the key saved here wins.</span>` : "");
+  $("#az-remove").hidden = !k.saved;
+  const s = d.searches;
+  if (!adz.rows.length) adz.rows.push({ what: "", exclude: "", where: "", distance: null });
+  const countries = d.countries.map((c) => `<option value="${c}"${c === s.country ? " selected" : ""}>${c.toUpperCase()}</option>`).join("");
+  $("#az-searches").innerHTML = `
+    <h4 style="margin:14px 0 6px">Searches</h4>
+    <div class="co-grid">
+      <label class="field"><span>Country</span><select id="az-country">${countries}</select></label>
+      <label class="field"><span>Jobs posted in the last</span><select id="az-days">
+        ${[7, 14, 30, 60].map((n) => `<option value="${n}"${n === s.days ? " selected" : ""}>${n} days</option>`).join("")}</select></label>
+    </div>
+    <table class="co-table az-table"><thead><tr><th>Keywords</th><th>Leave out</th><th>Place</th><th>Within (km)</th><th></th></tr></thead><tbody>
+      ${adz.rows.map((r, i) => `<tr data-i="${i}">
+        <td><input type="text" class="az-f" data-f="what" value="${esc(r.what ?? "")}" placeholder="quality assurance"></td>
+        <td><input type="text" class="az-f" data-f="exclude" value="${esc(r.exclude ?? "")}" placeholder="intern"></td>
+        <td><input type="text" class="az-f" data-f="where" value="${esc(r.where ?? "")}" placeholder="Boston"></td>
+        <td><input type="number" class="az-f" data-f="distance" min="1" max="500" value="${r.distance ?? ""}" style="width:6em"></td>
+        <td><button type="button" class="link" data-act="az-del" data-i="${i}" title="Remove this search">✕</button></td></tr>`).join("")}
+    </tbody></table>
+    <div class="ctx-bar">
+      <button type="button" class="link" data-act="az-add"${adz.rows.length >= 10 ? " disabled" : ""}>+ Add a search</button>
+      <span id="az-saved" class="ctx-status" aria-live="polite">${s.exists ? `Saved as the company <button type="button" class="link inline" data-act="az-open">${esc(d.site)}</button>${s.enabled ? "" : " (turned off)"}.` : ""}</span>
+      <span class="spacer"></span>
+      <button type="button" class="btn primary" data-act="az-save-searches"${k.source === "None" ? " disabled title=\"Add the app ID and key first\"" : ""}>Save searches</button>
+    </div>
+    <p class="muted small">Each search reads up to 50 of its newest jobs twice a day (up to 250 every 3 days), so a few searches stay
+      well within Adzuna's free allowance. Keywords: every word must appear; Leave out: none may.</p>`;
+}
+
+$("#az-key-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  try {
+    adz.data = await api("api/settings/adzuna/key", { appId: $("#az-id").value, appKey: $("#az-key").value });
+    $("#az-id").value = $("#az-key").value = "";
+    $("#az-result").textContent = "Saved.";
+    renderAdzuna();
+  } catch (err) { $("#az-result").textContent = err.message; }
+});
+$("#az-check").addEventListener("click", async () => {
+  $("#az-result").textContent = "Checking…";
+  try {
+    const r = await api("api/settings/adzuna/key/check", { appId: $("#az-id").value, appKey: $("#az-key").value, country: $("#az-country")?.value });
+    $("#az-result").textContent = r.message;
+    $("#az-result").classList.toggle("error", !r.ok);
+  } catch (err) { $("#az-result").textContent = err.message; }
+});
+$("#az-remove").addEventListener("click", async () => {
+  if (!confirm("Remove the Adzuna key saved here? Adzuna searches stop until a key is added again (or the Home Assistant option is set).")) return;
+  try { adz.data = await api("api/settings/adzuna/key/remove", {}); renderAdzuna(); } catch (err) { toast(err.message, true); }
+});
+$("#adzuna-card").addEventListener("input", (e) => {
+  const f = e.target.closest(".az-f");
+  if (!f) return;
+  const r = adz.rows[Number(f.closest("tr").dataset.i)];
+  r[f.dataset.f] = f.dataset.f === "distance" ? (f.value === "" ? null : Number(f.value)) : f.value;
+});
+$("#adzuna-card").addEventListener("click", async (e) => {
+  const act = e.target.closest("[data-act]")?.dataset.act;
+  if (act === "az-add") { adz.rows.push({ what: "", exclude: "", where: "", distance: null }); renderAdzuna(); }
+  if (act === "az-del") { adz.rows.splice(Number(e.target.dataset.i), 1); renderAdzuna(); }
+  if (act === "az-open") { closeSettings(); openCompany(adz.data.site); }
+  if (act === "az-save-searches") {
+    try {
+      adz.data = await api("api/settings/adzuna/searches", { country: $("#az-country").value, days: Number($("#az-days").value), searches: adz.rows });
+      adz.rows = adz.data.searches.searches.map((s) => ({ ...s }));
+      renderAdzuna();
+      toast("Searches saved. Adzuna is checked within a minute.");
+    } catch (err) { toast(err.message, true); }
+  }
+});
 
 // ---------- keyboard ----------
 

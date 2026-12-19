@@ -1051,6 +1051,61 @@ def cmd_diagnose(scratch):
         stop(fakes)
 
 
+def cmd_adzuna(scratch):
+    """Adzuna: the key (Settings, never shown or logged), searches as one company, and no duplicates across sources."""
+    sites = os.path.join(scratch, "az-sites")
+    shutil.rmtree(sites, ignore_errors=True)
+    os.makedirs(sites)
+    def site(name, path):
+        return {"name": name, "company": name, "type": "json", "request": {"url": f"{FAKE}{path}"}, "items": "jobs",
+                "fields": {"id": "id", "title": "title", "location": "location", "url": "url"}}
+    json.dump(site("Fake Co", "/site/jobs.json"), open(os.path.join(sites, "fake.json"), "w"))
+    fakes = start_fakes()
+    p = start_app(scratch, sites=sites, extra_args=(f"--Adzuna:BaseUrl={FAKE}",))
+    try:
+        def co(name):
+            return next((c for c in http("/api/companies")[1]["companies"] if c["name"] == name), None)
+        wait_for(lambda: http("/api/companies/run", {"name": "Fake Co"}) and (c := co("Fake Co")) and c["run"] and c["run"]["found"] > 0, 60, "Fake Co checked")
+
+        st, r = http("/api/settings/adzuna/key/check", {"appId": "test-adzuna-id", "appKey": "wrong"})
+        check(st == 200 and not r["ok"] and "didn't accept" in r["message"], f"a wrong key is reported ({r})")
+        st, r = http("/api/settings/adzuna/key/check", {"appId": "test-adzuna-id", "appKey": "test-adzuna-key"})
+        check(st == 200 and r["ok"], f"the right key checks out ({r})")
+        st, r = http("/api/settings/adzuna/key", {"appId": "test-adzuna-id", "appKey": "test-adzuna-key"})
+        check(st == 200 and r["key"]["source"] == "Settings" and r["key"]["keyLast4"] == "-key" and "test-adzuna-key" not in json.dumps(r),
+              f"the key is saved, and only its last 4 characters come back ({r['key']})")
+        st, r = http("/api/settings/adzuna/searches", {"country": "us", "days": 30, "searches": [{"what": "quality", "where": "", "distance": None}, {"what": "test"}]})
+        check(st == 200 and r["searches"]["exists"] and len(r["searches"]["searches"]) == 2, f"searches saved ({st} {r if st != 200 else ''})")
+        a = co("Adzuna")
+        check(a is not None and a["preset"] == "adzuna" and a["source"] == "app", "the searches are the company Adzuna")
+        check("test-adzuna-key" not in (a or {}).get("json", ""), "the key isn't in its settings")
+
+        got = wait_for(lambda: (c := co("Adzuna")) and c["run"] and c["run"].get("found") is not None and c, 60, "Adzuna checked")
+        calls = http("/received", base=FAKE)[1]["calls"]
+        check(calls.get("adzuna_keys") == ["test-adzuna-id", "test-adzuna-key"], "requests carry the app ID and key")
+        runs = http("/api/companies/runs?name=Adzuna")[1]["runs"]
+        log = http(f"/api/companies/runs/{runs[0]['id']}")[1]["log"]
+        check("test-adzuna-key" not in log and "app_key" not in log, "the key never appears in the run log")
+        jobs = http("/api/jobs?site=Adzuna&match=&pageSize=50")[1]["items"]
+        titles = sorted((j["title"], j["company"]) for j in jobs)
+        check(titles == [("Lab Technician", "Globex"), ("Quality Engineer", "Initech"), ("Test Job", "Anyco")],
+              f"no duplicates: Fake Co's own job and the second copy of Globex's are left out, highlights removed ({titles})")
+        check("already in the list from another site" in log, "the run log says why some weren't added")
+
+        # Globex's own site lists the job Adzuna found first: its copy replaces Adzuna's, keeping the mark on it.
+        lab = next(j for j in jobs if j["title"] == "Lab Technician")
+        st, r = http("/api/status", {"keys": [lab["key"]], "status": "applied"})
+        check(st == 200, f"marked Adzuna's copy applied ({st})")
+        json.dump(site("Globex", "/site/globex"), open(os.path.join(sites, "globex.json"), "w"))
+        g = wait_for(lambda: http("/api/companies/run", {"name": "Globex"}) and (c := co("Globex")) and c["run"] and c, 60, "Globex checked")
+        jobs = http("/api/jobs?match=&pageSize=200&q=" + urllib.parse.quote("Lab Technician"))[1]["items"]
+        labs = [(j["site"], j.get("status")) for j in jobs if j["title"] == "Lab Technician" and j["company"].startswith("Globex")]
+        check(labs == [("Globex", "applied")], f"one Globex Lab Technician, now Globex's own, still marked applied ({labs})")
+    finally:
+        stop(p)
+        stop(fakes)
+
+
 if __name__ == "__main__":
     what, scratch = sys.argv[1], os.path.abspath(sys.argv[2])
     os.makedirs(scratch, exist_ok=True)
@@ -1074,5 +1129,7 @@ if __name__ == "__main__":
         cmd_botcheck(scratch)
     elif what == "diagnose":
         cmd_diagnose(scratch)
+    elif what == "adzuna":
+        cmd_adzuna(scratch)
     print("FAILED: " + "; ".join(failures) if failures else "all checks passed")
     sys.exit(1 if failures else 0)

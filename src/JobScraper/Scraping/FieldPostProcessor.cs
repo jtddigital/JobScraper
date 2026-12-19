@@ -28,6 +28,7 @@ public static class FieldPostProcessor
             "date" => ParseDate(value) is { } d ? d.UtcDateTime.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) : value,
             "absoluteurl" => Absolute(value, pageUri),
             "lower" => value.ToLowerInvariant(),
+            "text" => Regex.Replace(System.Net.WebUtility.HtmlDecode(Regex.Replace(value, "<[^>]+>", "")), @"\s+", " ").Trim(), // HTML to plain text
             "upper" => value.ToUpperInvariant(),
             var t => throw new InvalidOperationException($"Unknown transform '{t}'."),
         };
