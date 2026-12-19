@@ -271,7 +271,7 @@ public sealed class SiteScraper(IHttpClientFactory httpFactory, ILogger<SiteScra
             if (resp.IsSuccessStatusCode)
             {
                 if (version is not null) version.ETag = resp.Headers.ETag?.ToString();
-                var text = await resp.Content.ReadAsStringAsync(ct);
+                var text = await HttpText.ReadAsync(resp.Content, ct);
                 if (logSuccess)
                     RunLog.Write($"{method} {RunLog.Short(uri)} → {(int)resp.StatusCode} {resp.ReasonPhrase}, {text.Length / 1024.0:0.#} KB in {started.Elapsed.TotalSeconds:0.0} s" +
                                  (attempt > 1 ? $" (try {attempt})" : ""));
@@ -320,7 +320,7 @@ public sealed class SiteScraper(IHttpClientFactory httpFactory, ILogger<SiteScra
         if (botCheck) return null;
         try
         {
-            var text = await resp.Content.ReadAsStringAsync(ct);
+            var text = await HttpText.ReadAsync(resp.Content, ct);
             if (resp.Content.Headers.ContentType?.MediaType is "text/html")
                 text = Regex.Replace(Regex.Replace(text, "<(script|style)[^>]*>.*?</\\1>", " ", RegexOptions.Singleline | RegexOptions.IgnoreCase), "<[^>]+>", " ");
             text = Regex.Replace(text, "\\s+", " ").Trim();

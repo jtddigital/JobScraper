@@ -131,7 +131,9 @@ class Handler(BaseHTTPRequestHandler):
                            job("a4", "<strong>Quality</strong> Engineer", "Initech", "Austin, Travis County")]
             elif "test" in what:
                 results = [job("a9", "Test Job", "Anyco", "Denver, CO")]
-            return self.send(200, {"count": len(results), "mean": 0, "results": results, "__CLASS__": "Adzuna::API::Response::JobSearchResults"})
+            # A character-set label .NET doesn't accept, as JobScraper met on Adzuna's real answers.
+            return self.send(200, json.dumps({"count": len(results), "mean": 0, "results": results,
+                                              "__CLASS__": "Adzuna::API::Response::JobSearchResults"}).encode(), "application/json; charset=x-unknown-set")
         if self.path.startswith("/site/globex"):
             # Globex's own careers site, listing the job Adzuna found first.
             return self.send(200, {"jobs": [{"id": "g1", "title": "Lab Technician", "location": "Boston, MA", "url": "https://globex.example/jobs/g1"}]})

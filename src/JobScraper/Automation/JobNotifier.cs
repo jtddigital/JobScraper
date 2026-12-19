@@ -331,7 +331,7 @@ public sealed class JobNotifier(
             using var request = BuildRequest(a, m);
             using var response = await httpFactory.CreateClient(HttpClientName).SendAsync(request, ct);
             if (response.IsSuccessStatusCode) return (true, null);
-            var body = (await response.Content.ReadAsStringAsync(ct)).ReplaceLineEndings(" ").Trim();
+            var body = (await JobScraper.Scraping.HttpText.ReadAsync(response.Content, ct)).ReplaceLineEndings(" ").Trim();
             return (false, $"It answered {(int)response.StatusCode} {response.ReasonPhrase}." + (body.Length > 0 ? $" {body[..Math.Min(body.Length, 200)]}" : ""));
         }
         catch (HttpRequestException ex)

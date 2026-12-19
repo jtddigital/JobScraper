@@ -111,7 +111,7 @@ public sealed partial class PostingFetcher(IHttpClientFactory httpFactory)
                 return new PostingText(null, url, $"the site is limiting requests ({refusal}), even after waiting", RateLimited: true);
             using var resp = response!;
             if (!resp.IsSuccessStatusCode) return new PostingText(null, url, $"HTTP {(int)resp.StatusCode} {resp.ReasonPhrase}");
-            body = await resp.Content.ReadAsStringAsync(ct);
+            body = await JobScraper.Scraping.HttpText.ReadAsync(resp.Content, ct);
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException && !ct.IsCancellationRequested)
         {

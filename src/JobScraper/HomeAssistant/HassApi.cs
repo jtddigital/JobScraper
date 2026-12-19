@@ -38,7 +38,7 @@ public sealed class HassApi(IHttpClientFactory httpFactory, IConfiguration confi
         using var request = Request(HttpMethod.Get, "services");
         using var response = await httpFactory.CreateClient(HttpClientName).SendAsync(request, ct);
         response.EnsureSuccessStatusCode();
-        using var doc = JsonDocument.Parse(await response.Content.ReadAsStringAsync(ct));
+        using var doc = JsonDocument.Parse(await JobScraper.Scraping.HttpText.ReadAsync(response.Content, ct));
         var list = new List<NotifyAction>();
         foreach (var domain in doc.RootElement.EnumerateArray())
         {
@@ -66,7 +66,7 @@ public sealed class HassApi(IHttpClientFactory httpFactory, IConfiguration confi
             using var request = Request(HttpMethod.Post, $"services/notify/{Uri.EscapeDataString(service)}", body);
             using var response = await httpFactory.CreateClient(HttpClientName).SendAsync(request, ct);
             if (response.IsSuccessStatusCode) return null;
-            var text = (await response.Content.ReadAsStringAsync(ct)).ReplaceLineEndings(" ").Trim();
+            var text = (await JobScraper.Scraping.HttpText.ReadAsync(response.Content, ct)).ReplaceLineEndings(" ").Trim();
             return $"Home Assistant answered {(int)response.StatusCode} {response.ReasonPhrase}." + (text.Length > 0 ? $" {text[..Math.Min(200, text.Length)]}" : "");
         }
         catch (HttpRequestException ex)

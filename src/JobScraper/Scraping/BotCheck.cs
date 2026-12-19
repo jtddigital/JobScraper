@@ -12,7 +12,7 @@ public static class BotCheck
         if (resp.Headers.TryGetValues("cf-mitigated", out var m) && m.Any(v => v.Contains("challenge", StringComparison.OrdinalIgnoreCase))) return true;
         if (resp.Content.Headers.ContentType?.MediaType is not "text/html") return false;
         await resp.Content.LoadIntoBufferAsync(ct);
-        var text = await resp.Content.ReadAsStringAsync(ct);
+        var text = await HttpText.ReadAsync(resp.Content, ct);
         return text.Contains("_cf_chl_opt", StringComparison.Ordinal) || text.Contains("<title>Just a moment...</title>", StringComparison.OrdinalIgnoreCase);
     }
 }
