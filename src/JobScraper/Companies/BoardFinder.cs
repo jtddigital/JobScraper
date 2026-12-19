@@ -234,7 +234,7 @@ public sealed partial class BoardFinder(SiteScraper scraper, SiteCatalog catalog
             using var resp = await httpFactory.CreateClient(HttpClientName).GetAsync(url, cts.Token);
             var final = resp.RequestMessage?.RequestUri ?? url;
             if (!resp.IsSuccessStatusCode) return new PageRead(final, (int)resp.StatusCode, null, $"HTTP {(int)resp.StatusCode} {resp.ReasonPhrase}");
-            var text = await resp.Content.ReadAsStringAsync(cts.Token);
+            var text = await HttpText.ReadAsync(resp.Content, cts.Token);
             return new PageRead(final, (int)resp.StatusCode, text.Length > 3_000_000 ? text[..3_000_000] : text, null);
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or InvalidOperationException)
@@ -251,7 +251,7 @@ public sealed partial class BoardFinder(SiteScraper scraper, SiteCatalog catalog
             cts.CancelAfter(TimeSpan.FromSeconds(20));
             using var resp = await httpFactory.CreateClient(HttpClientName).GetAsync(url, cts.Token);
             if (!resp.IsSuccessStatusCode) return (null, null);
-            var text = await resp.Content.ReadAsStringAsync(cts.Token);
+            var text = await HttpText.ReadAsync(resp.Content, cts.Token);
             return (resp.RequestMessage?.RequestUri ?? url, text.Length > 3_000_000 ? text[..3_000_000] : text);
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or InvalidOperationException)

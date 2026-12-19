@@ -1059,13 +1059,14 @@ def cmd_adzuna(scratch):
     def site(name, path):
         return {"name": name, "company": name, "type": "json", "request": {"url": f"{FAKE}{path}"}, "items": "jobs",
                 "fields": {"id": "id", "title": "title", "location": "location", "url": "url"}}
-    json.dump(site("Fake Co", "/site/jobs.json"), open(os.path.join(sites, "fake.json"), "w"))
+    # Its own site name (other commands use "Fake Co" on the same scratch copy), the company name the duplicate check uses.
+    json.dump({**site("Az Fake Co", "/site/jobs.json"), "company": "Fake Co"}, open(os.path.join(sites, "fake.json"), "w"))
     fakes = start_fakes()
     p = start_app(scratch, sites=sites, extra_args=(f"--Adzuna:BaseUrl={FAKE}",))
     try:
         def co(name):
             return next((c for c in http("/api/companies")[1]["companies"] if c["name"] == name), None)
-        wait_for(lambda: http("/api/companies/run", {"name": "Fake Co"}) and (c := co("Fake Co")) and c["run"] and c["run"]["found"] > 0, 60, "Fake Co checked")
+        wait_for(lambda: http("/api/companies/run", {"name": "Az Fake Co"}) and (c := co("Az Fake Co")) and c["run"] and c["run"]["found"] > 0, 60, "Fake Co checked")
 
         st, r = http("/api/settings/adzuna/key/check", {"appId": "test-adzuna-id", "appKey": "wrong"})
         check(st == 200 and not r["ok"] and "didn't accept" in r["message"], f"a wrong key is reported ({r})")

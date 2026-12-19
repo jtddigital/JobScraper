@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.0.21
+
+- Fixed "Adzuna couldn't be reached: The character set provided in ContentType is invalid": Adzuna labels its answers
+  with a character set .NET doesn't accept. Answers are now read whatever their label says (any site, not just Adzuna).
+
 ## 1.0.20
 
 - **Adzuna job search**: jobs gathered from many job boards. Enter an Adzuna app ID and key in Settings (or the app's

@@ -116,7 +116,7 @@ public sealed class AdzunaCredentials(JobDb db, IConfiguration config, IHttpClie
             using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
             cts.CancelAfter(TimeSpan.FromSeconds(20));
             using var resp = await httpFactory.CreateClient(Scraping.SiteScraper.HttpClientName).GetAsync(url, cts.Token);
-            var body = await resp.Content.ReadAsStringAsync(cts.Token);
+            var body = await Scraping.HttpText.ReadAsync(resp.Content, cts.Token);
             if (resp.IsSuccessStatusCode)
             {
                 var count = JsonNode.Parse(body)?["count"]?.GetValue<long>() ?? 0;
