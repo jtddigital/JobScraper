@@ -7,7 +7,7 @@ using JobScraper.Templates;
 namespace JobScraper.Scraping;
 
 /// <summary>Runs one site template end to end: fetch (with paging), parse, filter, return postings.</summary>
-public sealed class SiteScraper(IHttpClientFactory httpFactory, ILogger<SiteScraper> logger)
+public sealed class SiteScraper(IHttpClientFactory httpFactory, ILogger<SiteScraper> logger, JobScraper.Companies.AdzunaCredentials? adzuna = null)
 {
     public const string HttpClientName = "scraper";
 
@@ -207,10 +207,18 @@ public sealed class SiteScraper(IHttpClientFactory httpFactory, ILogger<SiteScra
     private Task<string> FetchAsync(HttpClient http, SiteTemplate t, Uri uri, string? body, CancellationToken ct, ListingVersion? version = null) =>
         SendAsync(http, t.Name, new HttpMethod(t.Request.Method.ToUpperInvariant()), uri,
             t.Request.Headers.Where(h => !h.Key.Equals("Content-Type", StringComparison.OrdinalIgnoreCase)),
-            body, t.Request.Headers.GetValueOrDefault("Content-Type"), ct, version: version);
+            body, t.Request.Headers.GetValueOrDefault("Content-Type"), ct, version: version, sendUri: Authorize(t, uri));
+
+    /// <summary>The address actually sent: with credentials added for templates that need them ("auth"); logs show the plain one.</summary>
+    private Uri Authorize(SiteTemplate t, Uri uri) => t.Request.Auth switch
+    {
+        null or "" => uri,
+        "adzuna" => (adzuna ?? throw new HttpRequestException("Adzuna isn't available here.")).Authorize(uri),
+        var other => throw new HttpRequestException($"Unknown \"auth\": {other}."),
+    };
 
     private async Task<string> SendAsync(HttpClient http, string site, HttpMethod method, Uri uri, IEnumerable<KeyValuePair<string, string>> headers,
-        string? body, string? contentType, CancellationToken ct, bool logSuccess = true, ListingVersion? version = null)
+        string? body, string? contentType, CancellationToken ct, bool logSuccess = true, ListingVersion? version = null, Uri? sendUri = null)
     {
         for (var attempt = 1; ; attempt++)
         {
@@ -220,7 +228,7 @@ public sealed class SiteScraper(IHttpClientFactory httpFactory, ILogger<SiteScra
                 RunLog.Write($"Not sent: {paused.Platform} is paused until {paused.UntilUtc.ToLocalTime():MMM d, h:mm tt} ({paused.Reason})");
                 throw new PlatformPausedException(paused);
             }
-            using var req = new HttpRequestMessage(method, uri);
+            using var req = new HttpRequestMessage(method, sendUri ?? uri);
             foreach (var (k, v) in headers)
             {
                 req.Headers.Remove(k);

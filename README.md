@@ -263,6 +263,29 @@ since the file isn't changed, and it's listed under *Deleted companies* at the e
 it back with the file's settings. Either way its jobs stay in the list. A company's name can't change, since its jobs
 are recorded under it.
 
+## Adzuna: jobs from many job boards
+
+Adzuna gathers job listings from many job boards and offers a free API for personal job searching. In **Settings ›
+Adzuna job search**, enter the app ID and key of an app created at developer.adzuna.com (or set them in the Home
+Assistant app's options, *Adzuna app ID* and *Adzuna app key*, or the `ADZUNA_APP_ID` and `ADZUNA_APP_KEY` environment
+variables; ones saved in Settings win). *Check* tries them with one request. Then add up to 10 searches (keywords, words
+to leave out, a place and a distance) with a country and how recent the jobs must be, and *Save searches*.
+
+The searches are kept as one company, **Adzuna** (preset `adzuna`, one partition per search), so a job several searches
+find is one job, and it has a page on the Companies screen like any company. The key is added to each request only
+when it's sent: it's never in the company's settings, the run log or error messages, and the page only ever shows the
+app ID and the key's last 4 characters.
+
+**No duplicates.** Adzuna mostly lists copies of jobs companies post on their own sites:
+* A job Adzuna finds that's already in the list from any site, or that Adzuna lists twice under different ids, isn't
+  added. Two jobs are the same when the company (ignoring punctuation, "&"/"and" and suffixes like "Inc."), the title
+  and the city match; when either has no city, only if the company lists that title once.
+* When a company site later lists a job Adzuna found first, the company's copy replaces Adzuna's. Your marks,
+  shortlist and analysis move to it, and automations that already sent Adzuna's copy don't send it again.
+* Adzuna's jobs aren't marked "no longer posted" when they leave a search (searches show recent jobs only).
+
+Each search reads up to 50 of its newest jobs per check, twice a day, and up to 250 every 3 days.
+
 ## Adding a site
 
 You can add most companies on the Companies screen. Site files are for adding many at once, sharing them, or platforms

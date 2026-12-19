@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.0.20
+
+- **Adzuna job search**: jobs gathered from many job boards. Enter an Adzuna app ID and key in Settings (or the app's
+  options: *Adzuna app ID*, *Adzuna app key*) and add up to 10 searches. The key is never shown, logged or put in
+  settings (only its last 4 characters are shown).
+- No duplicates: a job Adzuna finds that's already in your list (or that it lists twice) isn't added, and when a
+  company's own site later lists a job Adzuna found first, the company's copy replaces it, keeping your marks,
+  analysis and what was already notified.
+
 ## 1.0.19
 
 - SuccessFactors companies are read through their job feed: every job in one request (Boehringer Ingelheim: 1 request

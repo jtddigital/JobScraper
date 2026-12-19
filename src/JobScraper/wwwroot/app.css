@@ -721,3 +721,5 @@ a.btn { text-decoration: none; display: inline-flex; align-items: center; }
 .co-steps { margin: 4px 0 0; padding-left: 20px; font-size: 13px; }
 .co-steps li { margin: 2px 0; }
 pre.co-json { white-space: pre-wrap; min-height: 0; }
+.az-table input { width: 100%; padding: 4px 6px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface); color: var(--text); }
+.az-table td { padding: 4px; }

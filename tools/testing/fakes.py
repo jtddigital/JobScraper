@@ -19,7 +19,7 @@ lock = threading.Lock()
 received = []
 dropped = set()
 calls = {"site": int(sys.argv[2]) if len(sys.argv) > 2 else 0, "claude": 0, "titles": 0, "models": 0, "postings": 0, "refused": 0,
-         "analyses": 0, "last_posting": None, "company_lookups": 0, "cf": 0, "templates": 0, "steady": 0, "steady304": 0}
+         "analyses": 0, "last_posting": None, "company_lookups": 0, "cf": 0, "templates": 0, "steady": 0, "steady304": 0, "adzuna": 0}
 blocked = {"on": False}
 seen_keys = {"messages": None, "models": None}  # sha256 of the last API key seen, never the key itself
 TITLES = ["Senior IT Systems Engineer", "Validation Manager", "Lab Technician", "Veeva Vault Administrator",
@@ -109,6 +109,32 @@ class Handler(BaseHTTPRequestHandler):
             with lock:
                 calls["cf"] += 1
             return self.send(429, b"<html><head><title>Just a moment...</title></head><body><script>window._cf_chl_opt={}</script></body></html>", "text/html")
+        if self.path.startswith("/v1/api/jobs/"):
+            # Adzuna's job search API: checks the app ID and key; titles come with <strong> highlights, as Adzuna's do.
+            from urllib.parse import urlparse, parse_qs
+            q = {k: v[0] for k, v in parse_qs(urlparse(self.path).query).items()}
+            with lock:
+                calls["adzuna"] += 1
+                calls["adzuna_keys"] = [q.get("app_id"), q.get("app_key")]
+            if q.get("app_id") != "test-adzuna-id" or q.get("app_key") != "test-adzuna-key":
+                return self.send(401, {"exception": "AUTH_FAIL", "display": "Authorisation failed"})
+            what = q.get("what", "")
+            def job(i, t, co, loc):
+                return {"id": i, "title": t, "company": {"display_name": co}, "location": {"display_name": loc, "area": ["US"]},
+                        "created": "2026-12-18T10:00:00Z", "redirect_url": f"https://www.adzuna.com/land/ad/{i}", "category": {"label": "Scientific & QA Jobs"},
+                        "description": "A job…"}
+            results = []
+            if "quality" in what:
+                results = [job("a1", "Senior IT Systems <strong>Engineer</strong>", "Fake Co, Inc.", "Remote"),   # Fake Co's own site lists it (its first job)
+                           job("a2", "Lab Technician", "Globex", "Boston, Suffolk County"),
+                           job("a3", "Lab Technician", "Globex Corporation", "Boston, MA"),                 # the same job again, another id
+                           job("a4", "<strong>Quality</strong> Engineer", "Initech", "Austin, Travis County")]
+            elif "test" in what:
+                results = [job("a9", "Test Job", "Anyco", "Denver, CO")]
+            return self.send(200, {"count": len(results), "mean": 0, "results": results, "__CLASS__": "Adzuna::API::Response::JobSearchResults"})
+        if self.path.startswith("/site/globex"):
+            # Globex's own careers site, listing the job Adzuna found first.
+            return self.send(200, {"jobs": [{"id": "g1", "title": "Lab Technician", "location": "Boston, MA", "url": "https://globex.example/jobs/g1"}]})
         if self.path.startswith("/site/steady"):
             # A listing that doesn't change, with a version tag: "not changed" (304) when asked with that tag.
             with lock:

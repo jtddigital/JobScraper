@@ -1,0 +1,25 @@
+{
+  // Adzuna's job search API (developer.adzuna.com): listings gathered from many job boards. Needs an Adzuna app ID and
+  // key (Settings, or the Home Assistant app's options), added only when a request is sent. Set up from Settings: each
+  // search is a partition ("what=quality%20assurance&where=Boston&distance=50"), so a job several searches find is one job.
+  // Vars: country (us, gb, ca, ...), days (how recent: max_days_old).
+  "type": "json",
+  "aggregator": true,
+  "vars": { "country": "us", "days": "30", "api": "https://api.adzuna.com" },
+  "request": {
+    "url": "{{api}}/v1/api/jobs/{{country}}/search/${page}?results_per_page=${pageSize}&sort_by=date&max_days_old={{days}}&content-type=application/json&${partition}",
+    "auth": "adzuna"
+  },
+  "items": "results",
+  // Newest first: routine checks read one page per search (50 jobs) and stop when nothing is new; up to 5 pages every 3 days.
+  "pagination": { "pageSize": 50, "maxPages": 5, "total": "count", "delayMs": 1000, "quickPages": 1, "fullEveryHours": 72, "newestFirst": true },
+  "fields": {
+    "id": "id",
+    "title": { "path": "title", "transform": "text" },
+    "company": { "path": "company.display_name", "transform": "text" },
+    "location": "location.display_name",
+    "department": "category.label",
+    "url": "redirect_url",
+    "posted": { "path": "created", "transform": "date" }
+  }
+}

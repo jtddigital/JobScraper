@@ -21,12 +21,16 @@ public sealed class ScraperWorker(
     ScraperStatus status,
     JobEvents events,
     JobScraper.Data.JobDb db,
+    DuplicateJobs duplicates,
     IOptions<ScraperOptions> options,
     IHostEnvironment env,
     ILogger<ScraperWorker> logger) : BackgroundService
 {
     private readonly ConcurrentDictionary<string, DateTime> _nextRun = new(StringComparer.OrdinalIgnoreCase);
     private readonly ConcurrentDictionary<string, byte> _running = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>The aggregator sites (job searches across job boards, such as Adzuna), whose copies company sites replace.</summary>
+    private volatile string[] _aggregators = [];
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -55,6 +59,7 @@ public sealed class ScraperWorker(
             var now = DateTime.UtcNow;
             foreach (var name in catalog.TakeRunRequests()) _nextRun[name] = now; // Run now, from the Companies screen
             var enabled = sites.Where(s => s.Enabled).ToList();
+            _aggregators = [.. sites.Where(s => s.Aggregator).Select(s => s.Name)];
             status.SitesLoaded = enabled.Count;
             status.IntervalMinutes = o.IntervalFor(null);
             status.Schedules = enabled.GroupBy(s => o.IntervalFor(s.IntervalMinutes)).ToDictionary(g => g.Key, g => g.Count());
@@ -163,15 +168,29 @@ public sealed class ScraperWorker(
             log.Add(fresh == 0 ? "No new jobs: every one is already in the list" : $"{fresh} not in the list yet; recording them");
             var added = 0;
             var budget = new SiteScraper.DetailBudget(site.Detail?.MaxPerRun ?? int.MaxValue);
-            foreach (var batch in jobs.Where(j => !known.Contains(j)).Chunk(100))
+            var candidates = jobs.Where(j => !known.Contains(j)).ToList();
+
+            // One listing per job: an aggregator's copies of jobs already in the list (from a company's own site) aren't added.
+            if (site.Aggregator && candidates.Count > 0)
+            {
+                var (keep, skipped) = duplicates.WithoutListedElsewhere(site.Name, candidates);
+                if (skipped > 0) log.Add($"{skipped} of them are already in the list from another site: not added again");
+                candidates = keep;
+            }
+            var replaced = 0;
+            foreach (var batch in candidates.Chunk(100))
             {
                 var ready = await scraper.EnrichAsync(site, batch, ct, budget);
-                foreach (var j in store.AddNew(site.Name, ready))
+                var batchAdded = store.AddNew(site.Name, ready);
+                foreach (var j in batchAdded)
                 {
                     added++;
                     logger.LogDebug("  + {Title} | {Location} | {Url}", j.Title, j.Location, j.Url);
                 }
+                // A company's own copy replaces an aggregator's copy found earlier (keeping marks and what was notified).
+                if (!site.Aggregator) replaced += duplicates.ReplaceAggregatorCopies(site.Name, batchAdded, _aggregators);
             }
+            if (replaced > 0) log.Add($"{replaced} of the new jobs were already in the list from a job search (Adzuna): this site's copy replaces it");
             if (budget.Skipped > 0)
                 log.Add($"Detail lookups: {site.Detail!.MaxPerRun} made (the most per check); {budget.Skipped} jobs recorded with what the listing says");
             logger.LogInformation("{Site}: {Found} jobs found, {New} new ({Ms} ms)",
@@ -188,7 +207,8 @@ public sealed class ScraperWorker(
             // Jobs no longer on the site stay in the list, marked with when that was noticed.
             try
             {
-                var change = store.UpdatePresence(site.Name, scrape.Listed, scrape.Complete);
+                // An aggregator's search shows only recent jobs: a job leaving it isn't a job taken down.
+                var change = site.Aggregator ? new JobStore.PresenceChange(0, 0, "a job search across job boards") : store.UpdatePresence(site.Name, scrape.Listed, scrape.Complete);
                 if (change.Removed > 0 || change.Back > 0)
                     logger.LogInformation("{Site}: {Removed} jobs no longer posted, {Back} posted again", site.Name, change.Removed, change.Back);
                 else if (change.Skipped is { } why && jobs.Count > 0)
