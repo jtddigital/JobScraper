@@ -1,5 +1,6 @@
 {
   // BambooHR (<company>.bamboohr.com/careers). Site needs vars: company (the subdomain).
+  "careersUrl": "https://{{company}}.bamboohr.com/careers",
   "type": "json",
   "request": { "url": "https://{{company}}.bamboohr.com/careers/list" },
   "items": "result",

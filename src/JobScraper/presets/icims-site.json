@@ -2,6 +2,7 @@
   // iCIMS career sites on the company's own domain (careers.<company>.com/jobs, with "jibe" in the page source; their
   // careers-<company>.icims.com portal sends you there). Reads the site's job API, which has every job with its location,
   // category and posting date. Site needs vars: host (e.g. careers.incyte.com).
+  "careersUrl": "https://{{host}}/jobs",
   "type": "json",
   "request": { "url": "https://{{host}}/api/jobs?page=${page}&limit=100" },
   "items": "jobs",

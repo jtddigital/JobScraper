@@ -156,6 +156,13 @@ public sealed class JobDb
         using (var r = info.ExecuteReader())
             while (r.Read()) statusColumns.Add(r.GetString(1));
         if (!statusColumns.Contains("last_full_utc")) Exec(c, "ALTER TABLE site_status ADD COLUMN last_full_utc TEXT", tx); // the last read of a whole listing
+        if (!statusColumns.Contains("ack")) // the user dismissed the current failure (until the company works again)
+            Exec(c, "ALTER TABLE site_status ADD COLUMN ack INTEGER NOT NULL DEFAULT 0", tx);
+        if (!columns.Contains("via")) // the job search (aggregator) a job came through; null for a company's own site
+        {
+            Exec(c, "ALTER TABLE jobs ADD COLUMN via TEXT", tx);
+            Exec(c, "UPDATE jobs SET via = site WHERE site = 'Adzuna' COLLATE NOCASE", tx);
+        }
         if (!statusColumns.Contains("etag")) // a one-request listing's version tag, and the URL it's for
             Exec(c, "ALTER TABLE site_status ADD COLUMN etag TEXT; ALTER TABLE site_status ADD COLUMN etag_url TEXT;", tx);
         if (!columns.Contains("description"))
@@ -252,6 +259,10 @@ public sealed class JobDb
         -- name of a site from a file replaces that site.
         CREATE TABLE IF NOT EXISTS custom_sites(
           name TEXT PRIMARY KEY COLLATE NOCASE, json TEXT NOT NULL, created_utc TEXT NOT NULL, updated_utc TEXT NOT NULL) WITHOUT ROWID;
+
+        -- Employers found through job searches (Adzuna) that aren't set up as companies: what's known about them.
+        CREATE TABLE IF NOT EXISTS employers(
+          key TEXT PRIMARY KEY, name TEXT NOT NULL, careers_url TEXT, notes TEXT, updated_utc TEXT NOT NULL) WITHOUT ROWID;
 
         -- Each site's last run: what it found, or why it failed.
         CREATE TABLE IF NOT EXISTS site_status(

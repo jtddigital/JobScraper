@@ -56,6 +56,9 @@ public sealed record JobFilter
     /// </summary>
     public string Status { get; init; } = "";
 
+    /// <summary>Where jobs came from: "direct" (a company's own site), "search" (a job search such as Adzuna), or "" for any.</summary>
+    public string Source { get; init; } = "";
+
     public static readonly string[] StatusValues = ["applied", "rejected"];
 
     public static readonly string[] MatchLevels = ["High", "Medium", "Low", "None", "Unscreened"];
@@ -72,6 +75,7 @@ public sealed record JobFilter
         MinContextFit = MinContextFit is { } c ? Math.Clamp(c, 0, 100) : null,
         Posting = Posting is "open" or "removed" ? Posting : "",
         Status = Status is "none" or "applied" or "rejected" or "active" ? Status : "",
+        Source = Source is "direct" or "search" ? Source : "",
     };
 
     /// <summary>
@@ -87,7 +91,7 @@ public sealed record JobFilter
                            n.CompanyNot.Length == 0 && n.Location.Length == 0 && n.LocationNot.Length == 0 && n.Site.Length == 0 &&
                            n.PostedWithin is null && !n.PostedUnknown && n.FoundWithin is null &&
                            (n.Matches.Length == 0 || n.Matches.Length == MatchLevels.Length) && n.Starred.Length == 0 && n.Analyzed is null &&
-                           n.MinResumeFit is null && n.MinContextFit is null && n.Posting.Length == 0 && n.Status.Length == 0;
+                           n.MinResumeFit is null && n.MinContextFit is null && n.Posting.Length == 0 && n.Status.Length == 0 && n.Source.Length == 0;
 
     /// <summary>A short description for file names and lists, e.g. "High+Medium, title IT, still posted".</summary>
     public string Describe()
@@ -215,6 +219,8 @@ public static class JobSql
         if (f.Status == "none") parts.Add("ifnull(status, '') = ''");
         if (f.Status is "applied" or "rejected") parts.Add($"status = {P(f.Status)}");
         if (f.Status == "active") parts.Add("ifnull(status, '') <> 'rejected'");
+        if (f.Source == "direct") parts.Add("via IS NULL");
+        if (f.Source == "search") parts.Add("via IS NOT NULL");
         if (f.Analyzed == true) parts.Add("analyzed_utc IS NOT NULL");
         if (f.Analyzed == false) parts.Add("analyzed_utc IS NULL");
 

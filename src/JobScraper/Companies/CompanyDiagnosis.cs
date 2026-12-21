@@ -178,6 +178,8 @@ public sealed partial class CompanyDiagnosis(BoardFinder finder, SiteCatalog cat
     private static DiagnosedCandidate Diagnosed(string company, CheckedCandidate c, CatalogSnapshot snapshot)
     {
         var site = BoardFinder.SiteObject(company, c.Candidate);
+        // Found on the company's own careers page: that page is its careers link (the platform's board page otherwise).
+        if (c.Candidate.Source is "page" or "ai-template" && c.Candidate.Url is { } page) site["careersUrl"] = page;
         string? already = null;
         try
         {

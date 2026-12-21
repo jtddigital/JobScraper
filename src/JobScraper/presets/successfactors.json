@@ -3,6 +3,7 @@
   // Reads the site's job feed (/googlefeed.xml, published for Google's job search): every job in one request, with the
   // same ids as the site's search pages. The feed has no posting date: a new job's page gives it (detail, below).
   // The feed lists jobs in every language the company posts in (the search page showed one locale).
+  "careersUrl": "https://{{host}}/search/",
   "type": "xml",
   "request": { "url": "https://{{host}}/googlefeed.xml" },
   "items": "rss.channel.item",

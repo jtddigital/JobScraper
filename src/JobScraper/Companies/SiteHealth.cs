@@ -6,7 +6,7 @@ namespace JobScraper.Companies;
 /// <summary>A site's last run, as the scraper recorded it.</summary>
 public sealed record SiteRun(
     DateTime? LastRunUtc, DateTime? LastOkUtc, int? Ms, int? Found, int? Listed, int? Added, bool? Complete, string? Error, DateTime? ErrorUtc, int Failures,
-    DateTime? LastFullUtc = null);
+    DateTime? LastFullUtc = null, bool Acked = false);
 
 /// <summary>One run in a site's run log.</summary>
 public sealed record SiteRunEntry(long Id, DateTime StartedUtc, DateTime FinishedUtc, int? Ms, bool Ok, int? Found, int? Listed, int? Added,
@@ -28,7 +28,7 @@ public sealed class SiteHealth(JobDb db, ILogger<SiteHealth> logger)
             INSERT INTO site_status(site, last_run_utc, last_ok_utc, ms, found, listed, added, complete, failures)
             VALUES($s, $now, $now, $ms, $f, $l, $a, $c, 0)
             ON CONFLICT(site) DO UPDATE SET last_run_utc = $now, last_ok_utc = $now, ms = $ms, found = $f, listed = $l, added = $a,
-              complete = $c, failures = 0
+              complete = $c, failures = 0, ack = 0
             """, ("$now", now), ("$ms", ms), ("$f", found), ("$l", listed), ("$a", added), ("$c", complete ? 1 : 0));
     }
 
@@ -44,6 +44,13 @@ public sealed class SiteHealth(JobDb db, ILogger<SiteHealth> logger)
         using var cmd = JobDb.Command(c, "SELECT etag, etag_url FROM site_status WHERE site = $s", null, ("$s", site));
         using var r = cmd.ExecuteReader();
         return r.Read() && !r.IsDBNull(0) && JobDb.Str(r, 1) == url ? r.GetString(0) : null;
+    }
+
+    /// <summary>Dismisses these companies' current failures (they count again once they work and fail anew).</summary>
+    public int Dismiss(IEnumerable<string> sites)
+    {
+        using var c = db.Open();
+        return sites.Sum(s => JobDb.Exec(c, "UPDATE site_status SET ack = 1 WHERE site = $s AND failures > 0", null, ("$s", s)));
     }
 
     public void SaveETag(string site, string url, string? etag) =>
@@ -169,12 +176,12 @@ public sealed class SiteHealth(JobDb db, ILogger<SiteHealth> logger)
     {
         var runs = new Dictionary<string, SiteRun>(StringComparer.OrdinalIgnoreCase);
         using var c = db.Open();
-        using var cmd = JobDb.Command(c, "SELECT site, last_run_utc, last_ok_utc, ms, found, listed, added, complete, error, error_utc, failures, last_full_utc FROM site_status");
+        using var cmd = JobDb.Command(c, "SELECT site, last_run_utc, last_ok_utc, ms, found, listed, added, complete, error, error_utc, failures, last_full_utc, ack FROM site_status");
         using var r = cmd.ExecuteReader();
         while (r.Read())
             runs[r.GetString(0)] = new SiteRun(JobDb.ParseStamp(JobDb.Str(r, 1)), JobDb.ParseStamp(JobDb.Str(r, 2)), JobDb.Int(r, 3), JobDb.Int(r, 4),
                 JobDb.Int(r, 5), JobDb.Int(r, 6), r.IsDBNull(7) ? null : r.GetInt64(7) == 1, JobDb.Str(r, 8), JobDb.ParseStamp(JobDb.Str(r, 9)), r.GetInt32(10),
-                JobDb.ParseStamp(JobDb.Str(r, 11)));
+                JobDb.ParseStamp(JobDb.Str(r, 11)), r.GetInt64(12) == 1);
         return runs;
     }
 

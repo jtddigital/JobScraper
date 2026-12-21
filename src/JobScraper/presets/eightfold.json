@@ -4,6 +4,7 @@
   //   domain = the "domain=" value in the page source, e.g. tevapharm.com
   // Big lists that can't stop at known jobs (Eightfold returns 10 jobs a request): read once a day, to send fewer requests.
   "intervalMinutes": 1440,
+  "careersUrl": "https://{{host}}/careers",
   "type": "json",
   "request": { "url": "https://{{host}}/api/apply/v2/jobs?domain={{domain}}&start=${offset}&num=${pageSize}" },
   "items": "positions",

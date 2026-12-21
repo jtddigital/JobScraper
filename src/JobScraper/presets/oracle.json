@@ -1,5 +1,6 @@
 {
   // Oracle Recruiting Cloud (<host>/hcmUI/CandidateExperience/en/sites/<site>). Site needs vars: host (…oraclecloud.com), site (e.g. CX_1).
+  "careersUrl": "https://{{host}}/hcmUI/CandidateExperience/en/sites/{{site}}",
   "type": "json",
   "request": { "url": "https://{{host}}/hcmRestApi/resources/latest/recruitingCEJobRequisitions?onlyData=true&expand=requisitionList&finder=findReqs;siteNumber={{site}},limit=${pageSize},offset=${offset},sortBy=POSTING_DATES_DESC" },
   "items": "items[0].requisitionList",

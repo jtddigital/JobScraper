@@ -1,5 +1,6 @@
 {
   // Lever postings API. Site needs: vars.company  (from jobs.lever.co/<company>)
+  "careersUrl": "https://jobs.lever.co/{{company}}",
   "type": "json",
   "request": { "url": "https://api.lever.co/v0/postings/{{company}}?mode=json" },
   "items": "$",

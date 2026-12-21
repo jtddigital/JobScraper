@@ -844,9 +844,23 @@ def cmd_companies(scratch):
         check(s["companies"] >= 3 and s["failing"] >= 2 and s["jobs"] > 0 and s["open"] > 0, f"summary: {s['companies']} companies, {s['failing']} failing, {s['jobs']} jobs")
         st, r = http("/api/companies/run", {"name": "Bad Preset Co"})
         check(st == 400, "a company with broken settings can't be run")
+
+        # Dismissing a failure takes it off the red dot; companies turned off don't count at all.
+        stt = http("/api/companies/status")[1]
+        check("Down Co" in stt["failingNames"], f"Down Co counts as failing ({stt['failingNames']})")
+        st, r = http("/api/companies/dismiss", {"names": ["Down Co"]})
+        stt = http("/api/companies/status")[1]
+        check(st == 200 and r["dismissed"] == 1 and "Down Co" not in stt["failingNames"] and co("Down Co")["worst"] == "dismissed",
+              f"a dismissed failure no longer counts ({stt['failingNames']})")
+        st, r = http("/api/companies/enable-many", {"names": ["Bad Preset Co", "Down Co"], "enabled": False})
+        stt = http("/api/companies/status")[1]
+        check(st == 200 and r["changed"] == 2 and stt["failing"] == 0 and companies()["summary"]["failing"] == 0,
+              f"companies turned off together, and off ones don't roll up ({r}, {stt['failing']} failing)")
+        st, r = http("/api/companies/enable-many", {"names": ["Bad Preset Co", "Down Co"], "enabled": True})
+        check(st == 200 and co("Bad Preset Co")["enabled"] and co("Down Co")["enabled"], "and back on together")
         st, cs = http("/api/companies/status")
-        check(st == 200 and cs["state"] == "error" and "Down Co" in cs["failingNames"] and cs["fileErrors"] == 1,
-              f"the Companies button's dot: red while a company fails ({cs})")
+        check(st == 200 and cs["state"] == "error" and "Bad Preset Co" in cs["failingNames"] and "Down Co" not in cs["failingNames"] and cs["fileErrors"] == 1,
+              f"the Companies button's dot: red while a company fails (Down Co's failure stays dismissed until it works) ({cs})")
 
         # The run log: a successful run lists the jobs it added and its steps; a failed run its error and what it tried.
         runs = http("/api/companies/runs?name=" + urllib.parse.quote("Fake Co"))[1]["runs"]
@@ -1108,6 +1122,25 @@ def cmd_adzuna(scratch):
               f"no duplicates: Fake Co's own job and the second copy of Globex's are left out, highlights removed ({titles})")
         check("already in the list from another site" in log, "the run log says why some weren't added")
 
+        # Employers found through Adzuna get pages of their own; the source filter tells them apart.
+        emps = {e["name"]: e for e in http("/api/companies")[1]["employers"]}
+        check({"Globex", "Initech", "Anyco"} <= set(emps) and "Fake Co" not in emps and emps["Initech"]["via"] == "Adzuna",
+              f"employers found through Adzuna are listed, companies set up aren't ({sorted(emps)})")
+        st, det = http("/api/companies/employer?name=Initech")
+        check(st == 200 and det["summary"]["jobs"] == 1 and det["jobs"][0]["title"] == "Quality Engineer", "an employer's page has its jobs")
+        st, r = http("/api/companies/employer/careers", {"name": "Anyco", "careersUrl": "https://anyco.example/careers"})
+        check(st == 200 and http("/api/companies/employer?name=Anyco")[1]["summary"]["careersUrl"] == "https://anyco.example/careers", "its careers page can be set")
+        st, r = http("/api/companies/employer/find-ai", {"name": "Initech"})
+        check(st == 200 and r["careersUrl"] and "/careers/initech" in r["careersUrl"] and any(c["vars"].get("board") == "initechfake" for c in r["candidates"]),
+              f"Claude finds its careers page and job board ({st} {r.get('careersUrl') if st == 200 else r})")
+        check(http("/api/companies/employer?name=Initech")[1]["summary"]["careersUrl"] == r.get("careersUrl"), "and the careers page is kept")
+        f_search = urllib.parse.quote(json.dumps({"matches": [], "source": "search"}))
+        f_direct = urllib.parse.quote(json.dumps({"matches": [], "source": "direct"}))
+        via = http(f"/api/jobs?pageSize=200&filter={f_search}")[1]["items"]
+        direct = http(f"/api/jobs?pageSize=200&filter={f_direct}")[1]["items"]
+        check(via and all(j["via"] == "Adzuna" for j in via) and direct and all(j["via"] == "" for j in direct),
+              f"the source filter: {len(via)} through Adzuna, {len(direct)} from company sites")
+
         # Globex's own site lists the job Adzuna found first: its copy replaces Adzuna's, keeping the mark on it.
         lab = next(j for j in jobs if j["title"] == "Lab Technician")
         st, r = http("/api/status", {"keys": [lab["key"]], "status": "applied"})
@@ -1117,6 +1150,7 @@ def cmd_adzuna(scratch):
         jobs = http("/api/jobs?match=&pageSize=200&q=" + urllib.parse.quote("Lab Technician"))[1]["items"]
         labs = [(j["site"], j.get("status")) for j in jobs if j["title"] == "Lab Technician" and j["company"].startswith("Globex")]
         check(labs == [("Globex", "applied")], f"one Globex Lab Technician, now Globex's own, still marked applied ({labs})")
+        check("Globex" not in {e["name"] for e in http("/api/companies")[1]["employers"]}, "Globex, now set up, leaves the employers found through Adzuna")
         # Leave the scratch copy as it was for later commands (the fake Adzuna is on the same host as their fake sites).
         http("/api/companies/delete", {"name": "Adzuna"})
         http("/api/settings/adzuna/key/remove", {})

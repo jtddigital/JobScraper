@@ -173,7 +173,7 @@ public sealed class ScraperWorker(
             foreach (var batch in candidates.Chunk(100))
             {
                 var ready = await scraper.EnrichAsync(site, batch, ct, budget);
-                var batchAdded = store.AddNew(site.Name, ready);
+                var batchAdded = store.AddNew(site.Name, ready, site.Aggregator ? site.Name : null);
                 foreach (var j in batchAdded)
                 {
                     added++;

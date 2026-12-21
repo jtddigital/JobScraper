@@ -17,6 +17,9 @@ public sealed class SiteTemplate
 
     public bool Enabled { get; set; } = true;
 
+    /// <summary>The company's careers page or job board, for people (presets give their platform's board page).</summary>
+    public string? CareersUrl { get; set; }
+
     /// <summary>
     /// A job search across many job boards (Adzuna): its jobs are often copies of jobs other sites list. A job already in
     /// the list from another site isn't added again, a company site's later copy replaces this one, and jobs aren't marked

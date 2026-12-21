@@ -52,7 +52,8 @@ public sealed class JobStore(JobDb db, ILogger<JobStore> logger)
     }
 
     /// <summary>Records the jobs not seen before and returns them.</summary>
-    public IReadOnlyList<JobPosting> AddNew(string site, IEnumerable<JobPosting> jobs)
+    /// <summary>Records new jobs; <paramref name="via"/> names the job search (aggregator) they came through.</summary>
+    public IReadOnlyList<JobPosting> AddNew(string site, IEnumerable<JobPosting> jobs, string? via = null)
     {
         var now = DateTimeOffset.UtcNow;
         var stamp = JobDb.Stamp(now);
@@ -62,9 +63,10 @@ public sealed class JobStore(JobDb db, ILogger<JobStore> logger)
         var added = new List<JobPosting>();
         using var insert = JobDb.Command(c, """
             INSERT INTO jobs(job_key, dedupe_key, url_key, weak_id, first_seen_utc, site, job_id, title, norm_title, company, location,
-                             department, url, days_since_posted, posted_days, posted_at_least)
-            VALUES($key, $dedupe, $urlKey, $weak, $seen, $site, $id, $title, $norm, $company, $location, $department, $url, $days, $pdays, $atLeast)
+                             department, url, days_since_posted, posted_days, posted_at_least, via)
+            VALUES($key, $dedupe, $urlKey, $weak, $seen, $site, $id, $title, $norm, $company, $location, $department, $url, $days, $pdays, $atLeast, $via)
             """, tx);
+        insert.Parameters.Add(new SqliteParameter("$via", (object?)via ?? DBNull.Value));
         foreach (var name in new[] { "$key", "$dedupe", "$urlKey", "$weak", "$seen", "$site", "$id", "$title", "$norm", "$company", "$location",
                      "$department", "$url", "$days", "$pdays", "$atLeast" })
             insert.Parameters.Add(new SqliteParameter(name, null));

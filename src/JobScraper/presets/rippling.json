@@ -1,5 +1,6 @@
 {
   // Rippling ATS (ats.rippling.com/<board>/jobs). Site needs vars: board.
+  "careersUrl": "https://ats.rippling.com/{{board}}/jobs",
   "type": "json",
   "request": { "url": "https://api.rippling.com/platform/api/ats/v1/board/{{board}}/jobs" },
   "items": "$",

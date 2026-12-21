@@ -1,6 +1,7 @@
 {
   // Teamtailor career sites (<company>.teamtailor.com, <company>.na.teamtailor.com, or the company's own domain with
   // teamtailor-cdn.com in its page source). Reads the site's RSS feed, which lists every job. Site needs vars: host.
+  "careersUrl": "https://{{host}}/jobs",
   "type": "xml",
   "request": { "url": "https://{{host}}/jobs.rss" },
   "items": "rss.channel.item",
