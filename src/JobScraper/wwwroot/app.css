@@ -732,3 +732,12 @@ pre.co-json { white-space: pre-wrap; min-height: 0; }
 .sch-chip { font-size: 12px; padding: 2px 7px; border: 1px solid var(--border); border-left: 4px solid; border-radius: 5px; background: var(--surface); cursor: grab; white-space: nowrap; }
 .sch-chip.paused { opacity: .55; }
 .sch-dot { display: inline-block; width: 9px; height: 9px; border-radius: 2px; margin-right: 6px; }
+.tag.via { border-color: var(--accent); color: var(--accent); }
+.co-check { width: 28px; }
+.co-table tr.selected td { background: var(--accent-soft); }
+.co-selbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.dot.dismissed { background: transparent; box-shadow: inset 0 0 0 2px var(--danger, #c0392b); }
+.co-issue.dismissed { color: var(--muted); }
+.co-table tr.em-row { cursor: pointer; }
+.co-table tr.em-row:hover td { background: var(--surface-2); }
+.c-company .tag, .tag.via { font-size: 11px; border: 1px solid var(--accent); color: var(--accent); border-radius: 5px; padding: 0 5px; white-space: nowrap; }

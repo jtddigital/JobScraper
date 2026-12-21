@@ -1,5 +1,6 @@
 {
   // SmartRecruiters public postings API. Site needs: vars.company  (from jobs.smartrecruiters.com/<company>)
+  "careersUrl": "https://jobs.smartrecruiters.com/{{company}}",
   "type": "json",
   "request": { "url": "https://api.smartrecruiters.com/v1/companies/{{company}}/postings?limit=${pageSize}&offset=${offset}" },
   "items": "content",

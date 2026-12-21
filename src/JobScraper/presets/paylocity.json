@@ -1,6 +1,7 @@
 {
   // Paylocity recruiting (recruiting.paylocity.com/recruiting/jobs/All/<guid>/...). Site needs vars: guid.
   // The page embeds its job list as JSON in "window.pageData = {...};".
+  "careersUrl": "https://recruiting.paylocity.com/recruiting/jobs/All/{{guid}}",
   "type": "json",
   "request": { "url": "https://recruiting.paylocity.com/recruiting/jobs/All/{{guid}}" },
   "contentRegex": "window\\.pageData\\s*=\\s*(\\{.*?\\});\\s*</script>",

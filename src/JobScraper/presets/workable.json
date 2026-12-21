@@ -1,5 +1,6 @@
 {
   // Workable (apply.workable.com/<account>). Site needs vars: account.
+  "careersUrl": "https://apply.workable.com/{{account}}",
   "type": "json",
   "request": { "url": "https://apply.workable.com/api/v1/widget/accounts/{{account}}" },
   "items": "jobs",

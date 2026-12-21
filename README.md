@@ -217,12 +217,16 @@ Site files that can't be read are listed there too.
   yet), jobs still posted, new in 7 days, High matches, all jobs, when it was last checked and when it's next due. Find
   a company by name, show only those with problems, with no jobs posted, turned off or added here, and sort by name,
   problems, jobs or new jobs. *No jobs posted* (the last check found none) has its own status and isn't counted as a
-  problem: the Companies button's dot is red only for failing companies and yellow only for paused ones.
+  problem: the Companies button's dot is red only for failing companies and yellow only for paused ones. Companies
+  that are off never count. *Dismiss* (on the failing card, a company's page, or for the ticked companies) takes a
+  failure off the red dot until that company works again; if it fails after that, it counts again. Tick companies
+  (or all shown) to turn them on or off together.
 * **A company:** its jobs, its last run (jobs listed, new, how long it took, the last error), and its settings as in a
   site file (JSON) to change and save. *Try these settings* reads the site once and shows what it finds, saving
   nothing. *Check now* runs it within a minute; *Show its jobs* filters the table to it; the switch turns it off;
   *Delete company* stops checking it (its jobs stay in the list). A job's company name, in the job's details, opens its
-  company's page.
+  company's page. Each company shows a link to its careers site: the page it was added from, else its platform's job
+  board (`careersUrl` in its settings).
 * **The run log** (on a company's page): every check, newest first, with when it ran, how many jobs it found (and listed
   before the site's filters), how many were new, how long it took, or the error. Select a successful run for the new
   jobs it found (select one to open it); select a failed run for the error and *What it tried*: each request and the
@@ -283,6 +287,13 @@ app ID and the key's last 4 characters.
 * When a company site later lists a job Adzuna found first, the company's copy replaces Adzuna's. Your marks,
   shortlist and analysis move to it, and automations that already sent Adzuna's copy don't send it again.
 * Adzuna's jobs aren't marked "no longer posted" when they leave a search (searches show recent jobs only).
+
+**Where a job came from.** Jobs found through Adzuna show the employer as their company, with a *via Adzuna* badge;
+the *Source* filter shows only jobs from company sites or only those from job searches, and the company filter still
+matches the employer exactly. Employers whose jobs came only through Adzuna are listed on the Companies screen
+(*Employers found through job searches*), each with a page of its own: its jobs, its careers page (enter it, or have
+Claude find it with *Find its careers page with AI*, a few cents, which also tries the job boards it finds), and from
+there *Diagnose and add* sets it up as a company; its own site's jobs then replace Adzuna's copies.
 
 Each search reads up to 50 of its newest jobs per check, twice a day, and up to 250 every 3 days.
 

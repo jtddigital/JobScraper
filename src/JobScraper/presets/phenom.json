@@ -5,6 +5,7 @@
   //   country, lang = from the site's URL path, e.g. careers.ucb.com/global/en/... -> country "global", lang "en"
   // Big lists that can't stop at known jobs (Phenom lists aren't sorted newest first): read once a day, to send fewer requests.
   "intervalMinutes": 1440,
+  "careersUrl": "https://{{host}}/{{country}}/{{lang}}/search-results",
   "type": "json",
   "request": {
     "method": "POST",

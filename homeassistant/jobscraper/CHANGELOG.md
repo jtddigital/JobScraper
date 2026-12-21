@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.0.23
+
+- Dismiss company errors from the red dot (all at once, one company, or the ticked ones); a dismissed company counts
+  again only if it fails after working. Companies that are off never count toward the dot or the summary.
+- Turn many companies on or off at once: tick them (or all shown) in the Companies list.
+- Jobs found through Adzuna show their employer with a *via Adzuna* badge, and a *Source* filter separates company
+  sites from job searches; the company filter matches the employer exactly.
+- Employers found through Adzuna have pages of their own (Companies › *Employers found through job searches*): their
+  jobs, their careers page, *Find its careers page with AI*, and *Diagnose and add* to set them up as companies.
+- Company pages link to the company's careers site.
+
 ## 1.0.22
 
 - Checks are spread by job platform: companies on the same platform (Workday, iCIMS, Greenhouse…) are checked as far

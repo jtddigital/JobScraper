@@ -3,6 +3,7 @@
   // job list (in_iframe=1: the list without the company's page around it); posting dates come from each new job's page.
   // Site needs vars: host (e.g. careers-rocketpharma.icims.com). A portal that sends you on to the company's own careers
   // site (careers.<company>.com/jobs) uses the icims-site preset instead.
+  "careersUrl": "https://{{host}}/jobs/search?ss=1",
   "type": "html",
   "request": { "url": "https://{{host}}/jobs/search?ss=1&in_iframe=1&pr=${page}" },
   "items": "li.iCIMS_JobCardItem",

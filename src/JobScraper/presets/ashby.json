@@ -1,5 +1,6 @@
 {
   // Ashby posting API. Site needs: vars.board  (from jobs.ashbyhq.com/<board>)
+  "careersUrl": "https://jobs.ashbyhq.com/{{board}}",
   "type": "json",
   "request": { "url": "https://api.ashbyhq.com/posting-api/job-board/{{board}}" },
   "items": "jobs",

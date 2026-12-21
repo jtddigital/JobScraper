@@ -4,6 +4,7 @@
   // Workday's Cloudflare front refuses clients that send many requests (a "Just a moment..." bot check). So, like every
   // site, Workday sites are checked twice a day; routine checks read only the newest jobs (up to 3 pages, stopping at the
   // first page with nothing new), and the whole list, which is also when removed jobs are noticed, every 3 days. When the bot check answers anyway, every Workday site is left alone for a while (see Scraping/HostGroups.cs).
+  "careersUrl": "https://{{tenant}}.{{wd}}.myworkdayjobs.com/{{site}}",
   "type": "json",
   "vars": { "search": "" },
   "request": {

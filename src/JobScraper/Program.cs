@@ -111,6 +111,7 @@ static void AddServices(IServiceCollection services, IConfiguration config, IHos
     services.AddSingleton<JobScraper.Companies.AdzunaCredentials>();
     services.AddSingleton<JobScraper.Companies.AdzunaSearches>();
     services.AddSingleton<DuplicateJobs>();
+    services.AddSingleton<JobScraper.Companies.Employers>();
     services.AddSingleton<JobScraper.Scraping.SiteScheduler>();
     services.AddSingleton<SiteScraper>();
     services.AddSingleton<ScraperStatus>();

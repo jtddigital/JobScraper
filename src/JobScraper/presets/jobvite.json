@@ -1,5 +1,6 @@
 {
   // Jobvite career sites (jobs.jobvite.com/<company>/jobs). Site needs vars: company.
+  "careersUrl": "https://jobs.jobvite.com/{{company}}/jobs",
   "type": "html",
   "request": { "url": "https://jobs.jobvite.com/{{company}}/jobs" },
   "items": "table.jv-job-list tbody tr",

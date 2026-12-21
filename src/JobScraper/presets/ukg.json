@@ -1,5 +1,6 @@
 {
   // UKG Pro / UltiPro recruiting (recruiting.ultipro.com/<tenant>/JobBoard/<board-guid>/). Site needs vars: host, tenant, board.
+  "careersUrl": "https://{{host}}/{{tenant}}/JobBoard/{{board}}",
   "type": "json",
   "vars": { "host": "recruiting.ultipro.com" },
   "request": {

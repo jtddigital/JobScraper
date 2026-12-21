@@ -9,7 +9,7 @@ namespace JobScraper.Web;
 public sealed record JobRow(
     string Key, string Site, string Title, string Company, string Location, string Department, string Url, string FirstSeenUtc,
     int? Days, bool DaysAtLeast, bool ShortListed, string TitleMatch, string TitleReason, int? ResumeFit, int? ContextFit,
-    string ResumeRelevance, bool Analyzed, string RemovedUtc, string Status);
+    string ResumeRelevance, bool Analyzed, string RemovedUtc, string Status, string Via = "");
 
 /// <summary>
 /// Query-string filters for <c>GET /api/jobs</c>. <c>Q</c> searches every text column (all words must appear).
@@ -48,7 +48,7 @@ public sealed class JobBoard(JobDb db)
     private const string RowColumns =
         $"job_key, site, title, {JobSql.ShownCompany}, ifnull(location, ''), ifnull(department, ''), ifnull(url, ''), first_seen_utc, " +
         "posted_days, posted_at_least, shortlisted, ifnull(title_match, ''), ifnull(title_reason, ''), resume_fit, context_fit, " +
-        "ifnull(resume_relevance, ''), analyzed_utc IS NOT NULL, ifnull(removed_utc, ''), ifnull(status, '')";
+        "ifnull(resume_relevance, ''), analyzed_utc IS NOT NULL, ifnull(removed_utc, ''), ifnull(status, ''), ifnull(via, '')";
 
     public (long Total, List<JobRow> Items) Query(JobQuery q) => Query(q.ToFilter(), q.Sort, q.Dir, q.Page, q.PageSize);
 
@@ -67,7 +67,7 @@ public sealed class JobBoard(JobDb db)
         while (r.Read())
             items.Add(new JobRow(r.GetString(0), r.GetString(1), r.GetString(2), r.GetString(3), r.GetString(4), r.GetString(5), r.GetString(6),
                 r.GetString(7), JobDb.Int(r, 8), r.GetInt64(9) == 1, r.GetInt64(10) == 1, r.GetString(11), r.GetString(12), JobDb.Int(r, 13),
-                JobDb.Int(r, 14), r.GetString(15), r.GetInt64(16) == 1, r.GetString(17), r.GetString(18)));
+                JobDb.Int(r, 14), r.GetString(15), r.GetInt64(16) == 1, r.GetString(17), r.GetString(18), r.GetString(19)));
         return (total, items);
     }
 
