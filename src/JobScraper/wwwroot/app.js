@@ -2683,6 +2683,7 @@ function renderCompanyList() {
         <option value="new">Most new (7 days)</option><option value="high">Most High matches</option><option value="run">Last checked</option>
       </select>
       <span class="spacer"></span>
+      <button type="button" class="btn" data-act="co-schedule">Schedule</button>
       <button type="button" class="btn primary" data-act="co-add">Add a company</button>
     </div>
     <p class="muted small">${fmt(list.length)} of ${fmt(d.companies.length)} shown. Select a company for its settings, problems and jobs.</p>
@@ -3291,6 +3292,119 @@ $("#adzuna-card").addEventListener("click", async (e) => {
       toast("Searches saved. Adzuna is checked within a minute.");
     } catch (err) { toast(err.message, true); }
   }
+});
+
+
+// ---------- the check schedule ----------
+
+const sched = { data: null, edit: null };
+const platformColor = (p) => { let h = 0; for (const c of p) h = (h * 31 + c.charCodeAt(0)) >>> 0; return `hsl(${h % 360} 55% 45%)`; };
+const hm = (d) => d.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+const mins = (m) => m == null ? "—" : m >= 90 ? `${(m / 60).toFixed(m >= 600 ? 0 : 1)} h` : `${Math.round(m)} min`;
+
+async function showSchedule() {
+  comp.view = "schedule";
+  $("#co-view").innerHTML = `<p class="muted">Loading…</p>`;
+  try { sched.data = await api("api/schedule"); } catch (e) { $("#co-view").innerHTML = `<p class="error">${esc(e.message)}</p>`; return; }
+  renderSchedule();
+}
+
+function renderSchedule() {
+  const d = sched.data;
+  if (!d) return;
+  const now = new Date(d.nowUtc);
+  const start = new Date(now); start.setMinutes(0, 0, 0);
+  const hours = Array.from({ length: 25 }, (_, i) => new Date(start.getTime() + i * 3600000));
+  const byHour = new Map(hours.map((h) => [h.getTime(), []]));
+  const later = [];
+  for (const it of d.items) {
+    const t = new Date(it.nextUtc); const h = new Date(t); h.setMinutes(0, 0, 0);
+    (byHour.get(h.getTime()) ?? later).push(it);
+  }
+  const chip = (it) => `<span class="sch-chip${it.pausedUntil ? " paused" : ""}" draggable="true" data-name="${esc(it.name)}"
+      style="border-left-color:${platformColor(it.platform)}" title="${esc(it.company)} · ${esc(it.platform)} · ${hm(new Date(it.nextUtc))}${it.pausedUntil ? " · platform paused" : ""}">
+      <b>${hm(new Date(it.nextUtc))}</b> ${esc(it.company)}</span>`;
+  const warn = (p) => p.closestMinutes != null && p.closestMinutes < p.minGapMinutes;
+  $("#co-view").innerHTML = `
+    <p><button type="button" class="link" data-act="co-back">‹ All companies</button></p>
+    <h3 style="margin:0 0 4px">Check schedule</h3>
+    <p class="muted small">Companies on the same job platform are checked as far apart as their number allows: a platform's companies
+      share its check interval evenly, and a company that comes due right after another one on its platform waits until they're apart
+      (half the spacing, at most 15 minutes). Drag a check to another hour, or select it to pick a time.
+      ${fmt(d.next24h)} checks in the next 24 hours.</p>
+    <div class="co-actions"><button type="button" class="btn sm" data-act="sch-spread" title="Even out every platform's checks from now">Spread out</button>
+      <span class="spacer"></span><button type="button" class="btn ghost sm" data-act="sch-refresh">Refresh</button></div>
+    <div id="sch-edit">${sched.edit ? scheduleEditHtml() : ""}</div>
+    <table class="co-table"><thead><tr><th>Platform</th><th class="num">Companies</th><th>Every</th><th>Spacing</th><th>Closest upcoming</th></tr></thead><tbody>
+      ${d.platforms.map((p) => `<tr><td><span class="sch-dot" style="background:${platformColor(p.platform)}"></span>${esc(p.platform)}${p.pausedUntil ? ` <span class="co-issue warn">paused until ${hm(new Date(p.pausedUntil))}</span>` : ""}</td>
+        <td class="num">${fmt(p.companies)}</td><td>${mins(p.intervalMinutes)}</td><td>${p.companies > 1 ? mins(p.spacingMinutes) : "—"}</td>
+        <td${warn(p) ? ` class="co-issue warn" title="Closer than ${mins(p.minGapMinutes)}: the later one will wait"` : ""}>${p.companies > 1 ? mins(p.closestMinutes) : "—"}</td></tr>`).join("")}
+    </tbody></table>
+    <section class="section"><h3>Next 24 hours</h3>
+      <div class="sch-hours">${hours.map((h) => `<div class="sch-hour" data-hour="${h.getTime()}">
+        <div class="sch-label">${h.toLocaleString(undefined, { weekday: h.getDate() !== now.getDate() ? "short" : undefined, hour: "numeric" })}</div>
+        <div class="sch-chips">${(byHour.get(h.getTime()) ?? []).sort((a, b) => a.nextUtc.localeCompare(b.nextUtc)).map(chip).join("")}</div></div>`).join("")}</div>
+      ${later.length ? `<p class="muted small">${fmt(later.length)} more later (checked less often).</p>` : ""}
+    </section>`;
+}
+
+function scheduleEditHtml() {
+  const it = sched.data.items.find((x) => x.name === sched.edit);
+  if (!it) return "";
+  const local = (iso) => { const t = new Date(iso); return new Date(t.getTime() - t.getTimezoneOffset() * 60000).toISOString().slice(0, 16); };
+  return `<div class="callout"><b>${esc(it.company)}</b> <span class="muted small">(${esc(it.platform)}, every ${mins(it.intervalMinutes)})</span>
+    <div class="co-actions"><label class="inline-check">Next check <input type="datetime-local" id="sch-at" value="${local(it.nextUtc)}"></label>
+      <button type="button" class="btn sm primary" data-act="sch-move">Move</button>
+      <button type="button" class="btn sm" data-act="sch-now">Check now</button>
+      <button type="button" class="btn ghost sm" data-act="sch-open">Its page</button>
+      <button type="button" class="link" data-act="sch-close">Close</button></div>
+    <p class="muted small">Its later checks follow from the new time. Moving it close to another ${esc(it.platform)} check makes one of them wait.</p></div>`;
+}
+
+async function scheduleMove(name, atIso) {
+  const btn = $("[data-act=sch-move]");
+  if (btn) { btn.disabled = true; btn.textContent = "Moving…"; }
+  try {
+    const r = await api("api/schedule/move", { name, at: atIso });
+    sched.data = r.state;
+    toast(`${sched.data.items.find((x) => x.name === name)?.company ?? name}: next check ${hm(new Date(r.moved))}.`);
+    renderSchedule();
+  } catch (e) { toast(e.message, true); }
+}
+
+$("#companies-panel").addEventListener("dragstart", (e) => {
+  const c = e.target.closest(".sch-chip");
+  if (c) e.dataTransfer.setData("text/plain", c.dataset.name);
+});
+$("#companies-panel").addEventListener("dragover", (e) => { if (e.target.closest(".sch-hour")) { e.preventDefault(); e.target.closest(".sch-hour").classList.add("over"); } });
+$("#companies-panel").addEventListener("dragleave", (e) => e.target.closest(".sch-hour")?.classList.remove("over"));
+$("#companies-panel").addEventListener("drop", (e) => {
+  const row = e.target.closest(".sch-hour");
+  if (!row) return;
+  e.preventDefault();
+  row.classList.remove("over");
+  const name = e.dataTransfer.getData("text/plain");
+  const it = sched.data?.items.find((x) => x.name === name);
+  if (!it) return;
+  const at = new Date(Number(row.dataset.hour));
+  at.setMinutes(new Date(it.nextUtc).getMinutes()); // same minute, the hour dropped on
+  if (at < new Date()) at.setTime(Date.now() + 60000);
+  scheduleMove(name, at.toISOString());
+});
+$("#companies-panel").addEventListener("click", async (e) => {
+  const c = e.target.closest(".sch-chip");
+  if (c) { sched.edit = c.dataset.name; $("#sch-edit").innerHTML = scheduleEditHtml(); $("#sch-edit").scrollIntoView({ block: "nearest" }); return; }
+  const act = e.target.closest("[data-act]")?.dataset.act;
+  if (act === "sch-close") { sched.edit = null; $("#sch-edit").innerHTML = ""; }
+  if (act === "sch-move") scheduleMove(sched.edit, new Date($("#sch-at").value).toISOString());
+  if (act === "sch-now") { await companyCall("api/companies/run", { name: sched.edit }, "Checking within a minute."); showSchedule(); }
+  if (act === "sch-open") { const n = sched.edit; sched.edit = null; showCompany(n); }
+  if (act === "sch-refresh") showSchedule();
+  if (act === "sch-spread") {
+    if (!confirm("Even out every company's next check from now? Checks you moved by hand move too.")) return;
+    try { sched.data = await api("api/schedule/spread", {}); renderSchedule(); toast("Spread out."); } catch (err) { toast(err.message, true); }
+  }
+  if (act === "co-schedule") showSchedule();
 });
 
 // ---------- keyboard ----------

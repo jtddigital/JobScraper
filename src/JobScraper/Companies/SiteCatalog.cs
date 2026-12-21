@@ -50,7 +50,29 @@ public sealed class SiteCatalog(JobDb db, TemplateLoader loader, IOptions<Scrape
 
     public string ResolvePath(string p) => Path.IsPathRooted(p) ? p : Path.Combine(env.ContentRootPath, p);
 
+    private CatalogSnapshot? _cached;
+    private DateTime _cachedAt;
+
+    /// <summary>How long a read of the site files is reused: the Companies screen and the schedule ask often.</summary>
+    public static TimeSpan CacheFor { get; set; } = TimeSpan.FromSeconds(10);
+
+    /// <summary>
+    /// The companies, read from the site files and the database at most every <see cref="CacheFor"/> (edits to the files
+    /// apply within seconds; a change made here applies at once).
+    /// </summary>
     public CatalogSnapshot Load()
+    {
+        var cached = _cached;
+        if (cached is not null && DateTime.UtcNow - _cachedAt < CacheFor) return cached;
+        var fresh = Read();
+        (_cached, _cachedAt) = (fresh, DateTime.UtcNow);
+        return fresh;
+    }
+
+    /// <summary>Drops the cached read (after a change made here).</summary>
+    public void Invalidate() => _cached = null;
+
+    private CatalogSnapshot Read()
     {
         var o = options.Value;
         var presets = loader.LoadPresets(o, ResolvePath);
@@ -214,6 +236,7 @@ public sealed class SiteCatalog(JobDb db, TemplateLoader loader, IOptions<Scrape
         var e = Load().Find(name);
         using var c = db.Open();
         if (JobDb.Exec(c, "DELETE FROM custom_sites WHERE name = $n", null, ("$n", name.Trim())) == 0) return null;
+        Invalidate();
         return e is { ChangedHere: true } ? "reverted" : "removed";
     }
 
@@ -228,6 +251,7 @@ public sealed class SiteCatalog(JobDb db, TemplateLoader loader, IOptions<Scrape
         {
             using var c = db.Open();
             JobDb.Exec(c, "DELETE FROM custom_sites WHERE name = $n", null, ("$n", e.Name));
+            Invalidate();
             return "removed";
         }
         Upsert(e.Name, new JsonObject { ["name"] = e.Name, ["deleted"] = true });
@@ -241,6 +265,7 @@ public sealed class SiteCatalog(JobDb db, TemplateLoader loader, IOptions<Scrape
             throw new CompanyException("That company isn't deleted.");
         using var c = db.Open();
         JobDb.Exec(c, "DELETE FROM custom_sites WHERE name = $n", null, ("$n", name.Trim()));
+        Invalidate();
     }
 
     private void Upsert(string name, JsonObject raw)
@@ -251,6 +276,7 @@ public sealed class SiteCatalog(JobDb db, TemplateLoader loader, IOptions<Scrape
             INSERT INTO custom_sites(name, json, created_utc, updated_utc) VALUES($n, $j, $now, $now)
             ON CONFLICT(name) DO UPDATE SET json = excluded.json, updated_utc = excluded.updated_utc
             """, null, ("$n", name), ("$j", raw.ToJsonString(new JsonSerializerOptions { WriteIndented = true })), ("$now", now));
+        Invalidate();
     }
 
     // ---------- run now ----------

@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.0.22
+
+- Checks are spread by job platform: companies on the same platform (Workday, iCIMS, Greenhouse…) are checked as far
+  apart as their number allows (Workday's 71: about 10 minutes apart; Greenhouse's 107: about 7), and one that comes
+  due right after another on its platform waits. Worked out from the companies themselves, nothing hardcoded. Everything
+  is spread out once after this update.
+- A **Schedule** page (on the Companies screen): each platform's spacing and closest upcoming checks, and a 24-hour
+  timeline of checks to drag to another hour, set to an exact time, or check now. *Spread out* evens everything out.
+- The Companies screen loads faster (the site files are read at most every 10 seconds).
+
 ## 1.0.21
 
 - Fixed "Adzuna couldn't be reached: The character set provided in ContentType is invalid": Adzuna labels its answers
