@@ -329,8 +329,20 @@ Any part of a preset can be overridden in the site file (it is deep-merged over 
 **How often sites are checked.** Every site is checked twice a day: every 12 hours (`Scraper:DefaultIntervalMinutes`,
 720). No site is checked more often than `Scraper:MinIntervalMinutes` (also 720), whatever its own `intervalMinutes`
 says, so a site can be checked less often (`1440`: once a day) but not more. Career sites refuse clients that ask too
-often, and a new job stays posted for weeks, so twice a day finds the same jobs. Sites are spread over the 12 hours
-rather than checked all at once.
+often, and a new job stays posted for weeks, so twice a day finds the same jobs.
+
+**Spreading checks by platform.** Companies on the same job platform share that platform's limits (every Workday company
+is a `*.myworkdayjobs.com` site, every iCIMS portal an `icims.com` one), so they're checked as far apart as their number
+allows, with no platform named anywhere: a platform with N companies on a 12-hour interval gets one every 12/N hours,
+each platform shifted so platforms don't all start together. A company that comes due less than half that spacing
+(at most 15 minutes) after another one on its platform started waits until they're apart, so drift, restarts and a
+paused platform resuming can't line them up back to back. A new company goes where its platform has the biggest gap.
+*Check now* isn't held back.
+
+**The Schedule page** (*Schedule* on the Companies screen) shows each platform with its companies, interval, spacing
+and the closest two upcoming checks, and a 24-hour timeline of every check, coloured by platform. Drag a check to
+another hour, or select it to set an exact time, check it now or open its company. *Spread out* evens out every
+platform's checks from now (it also happens once after updating to this version).
 
 **Keeping requests down.** Career sites limit how many requests they accept from one address, so JobScraper sends as
 few as it can:

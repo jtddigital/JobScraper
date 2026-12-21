@@ -95,6 +95,7 @@ public static class WebUi
         api.MapGet("/sites", (JobBoard board) => Results.Ok(board.Sites()));
         CompaniesApi.Map(api);
         AdzunaApi.Map(api);
+        ScheduleApi.Map(api);
         api.MapGet("/jobs", (JobBoard board, [AsParameters] JobQuery q) =>
         {
             var (total, items) = board.Query(q);

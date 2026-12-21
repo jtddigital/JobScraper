@@ -749,6 +749,7 @@ def cmd_posting(scratch):
         return http("/api/ai/task")[1], None
 
     try:
+        http("/api/companies/run", {"name": "Fake Postings"})  # new companies are placed in the schedule, not checked at once
         wait_for(lambda: http("/api/stats")[1].get("total", 0) >= 3, 60, "jobs scraped")
         st, r = http("/api/jobs?pageSize=5&match=&sort=title:asc")
         keys = [j["key"] for j in r["items"]]
@@ -915,6 +916,19 @@ def cmd_companies(scratch):
         check(sc["run"]["found"] == 2 and sc["run"]["failures"] == 0 and sc["jobs"]["jobs"] == 2 and latest["run"]["added"] == 0,
               f"and kept its count, adding nothing ({sc['run']['found']} found, {latest['run']['added']} added)")
 
+        # The check schedule: every company with its platform; moving a check, and spreading them out.
+        st, sc = http("/api/schedule")
+        names = {i["name"] for i in sc["items"]}
+        check(st == 200 and {"Fake Co", "Empty Co", "Steady Co"} <= names and any(pl["platform"] == "127.0.0.1" for pl in sc["platforms"]),
+              f"the schedule lists the companies by platform ({len(names)} companies)")
+        import datetime as _dt
+        at = (_dt.datetime.now(_dt.timezone.utc) + _dt.timedelta(hours=3)).replace(microsecond=0)
+        st, mv = http("/api/schedule/move", {"name": "Empty Co", "at": at.isoformat()})
+        moved = next(i for i in mv["state"]["items"] if i["name"] == "Empty Co")
+        check(st == 200 and moved["nextUtc"].startswith(at.strftime("%Y-%m-%dT%H:%M")), f"a check can be moved ({moved['nextUtc']})")
+        st, sp = http("/api/schedule/spread", {})
+        check(st == 200 and len(sp["items"]) == len(sc["items"]), "spreading out keeps every company")
+
         # No jobs posted is its own status: not a problem, not in the roll-up.
         http("/api/companies/run", {"name": "Empty Co"})
         e = wait_for(lambda: (c := co("Empty Co")) and c["run"] and c, 60, "Empty Co checked")
@@ -982,6 +996,7 @@ def cmd_botcheck(scratch):
         check(b["worst"] == "paused" and b["nextRunUtc"] and b["nextRunUtc"] > pz[0]["untilUtc"][:19], f"and is scheduled after the pause ({b['nextRunUtc']})")
 
         # Another platform carries on, and its routine checks are quick ones after the first full read.
+        http("/api/companies/run", {"name": "Quick Co"})  # new companies are placed in the schedule, not checked at once
         q = wait_for(lambda: (c := co("Quick Co")) and c["run"] and c["run"]["found"] > 0 and c, 60, "Quick Co checked")
         check(bool(q) and q["worst"] in ("ok", "info"), f"a different platform is checked as usual ({q and q['worst']}: {q and q['issues']})")
         check("Quick check" not in log_of("Quick Co"), "its first check reads the whole list")
@@ -1102,6 +1117,9 @@ def cmd_adzuna(scratch):
         jobs = http("/api/jobs?match=&pageSize=200&q=" + urllib.parse.quote("Lab Technician"))[1]["items"]
         labs = [(j["site"], j.get("status")) for j in jobs if j["title"] == "Lab Technician" and j["company"].startswith("Globex")]
         check(labs == [("Globex", "applied")], f"one Globex Lab Technician, now Globex's own, still marked applied ({labs})")
+        # Leave the scratch copy as it was for later commands (the fake Adzuna is on the same host as their fake sites).
+        http("/api/companies/delete", {"name": "Adzuna"})
+        http("/api/settings/adzuna/key/remove", {})
     finally:
         stop(p)
         stop(fakes)

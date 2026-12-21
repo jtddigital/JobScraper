@@ -22,11 +22,11 @@ public sealed class ScraperWorker(
     JobEvents events,
     JobScraper.Data.JobDb db,
     DuplicateJobs duplicates,
+    SiteScheduler scheduler,
     IOptions<ScraperOptions> options,
     IHostEnvironment env,
     ILogger<ScraperWorker> logger) : BackgroundService
 {
-    private readonly ConcurrentDictionary<string, DateTime> _nextRun = new(StringComparer.OrdinalIgnoreCase);
     private readonly ConcurrentDictionary<string, byte> _running = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>The aggregator sites (job searches across job boards, such as Adzuna), whose copies company sites replace.</summary>
@@ -36,7 +36,6 @@ public sealed class ScraperWorker(
     {
         var o = options.Value;
         logger.LogInformation("Job scraper started. Sites: {Sites}  Database: {Db}", ResolvePath(o.SitesDirectory), store.DatabasePath);
-        foreach (var (site, due) in store.LoadSchedule()) _nextRun[site] = due;
         PlatformPauses.Restore(db);
         HostGroups.Changed += () => PlatformPauses.Save(db);
 
@@ -57,42 +56,35 @@ public sealed class ScraperWorker(
             }
 
             var now = DateTime.UtcNow;
-            foreach (var name in catalog.TakeRunRequests()) _nextRun[name] = now; // Run now, from the Companies screen
+            foreach (var name in catalog.TakeRunRequests()) scheduler.RunNow(name, now); // Check now, from the Companies screen
             var enabled = sites.Where(s => s.Enabled).ToList();
             _aggregators = [.. sites.Where(s => s.Aggregator).Select(s => s.Name)];
             status.SitesLoaded = enabled.Count;
             status.IntervalMinutes = o.IntervalFor(null);
             status.Schedules = enabled.GroupBy(s => o.IntervalFor(s.IntervalMinutes)).ToDictionary(g => g.Key, g => g.Count());
 
-            // Sites with no saved schedule (the first start, or new sites) are spread over their first interval.
-            var unscheduled = enabled.Where(s => !_nextRun.ContainsKey(s.Name)).ToList();
-            for (var i = 0; i < unscheduled.Count; i++)
-            {
-                var site = unscheduled[i];
-                var interval = TimeSpan.FromMinutes(o.IntervalFor(site.IntervalMinutes));
-                var due = now + interval * i / Math.Max(1, unscheduled.Count);
-                _nextRun[site.Name] = due;
-                if (due > now) store.SaveSchedule(site.Name, due, null);
-            }
+            // New companies go where their platform has the most room; the schedule keeps each platform's companies apart.
+            scheduler.Update(enabled, now);
 
             foreach (var site in enabled)
             {
-                if (_nextRun.TryGetValue(site.Name, out var due) && due > now) continue;
+                if (!scheduler.IsDue(site.Name, now)) continue;
 
                 // Its platform refused JobScraper (a bot check, or too many requests): check it after the pause instead.
                 if (HostGroups.PausedForKey(HostGroups.KeyOf(site.Request.Url)) is { } pause)
                 {
-                    var after = pause.UntilUtc + TimeSpan.FromSeconds(Random.Shared.Next(0, 300));
-                    _nextRun[site.Name] = after;
-                    store.SaveSchedule(site.Name, after, null);
+                    scheduler.Postpone(site.Name, pause.UntilUtc + TimeSpan.FromSeconds(Random.Shared.Next(0, 300)));
                     continue;
                 }
                 if (!_running.TryAdd(site.Name, 0)) continue;
 
-                var interval = TimeSpan.FromMinutes(o.IntervalFor(site.IntervalMinutes));
-                var next = now + interval;
-                _nextRun[site.Name] = next;
-                store.SaveSchedule(site.Name, next, now);
+                // Another company on its platform started a moment ago: this one waits until they're apart.
+                if (!scheduler.TryStart(site.Name, now, out var deferred))
+                {
+                    _running.TryRemove(site.Name, out _);
+                    if (deferred is { } d) logger.LogDebug("{Site}: waits until {At:t} (its platform was just checked)", site.Name, d.ToLocalTime());
+                    continue;
+                }
 
                 _ = Task.Run(async () =>
                 {
@@ -113,7 +105,7 @@ public sealed class ScraperWorker(
                     finally { gate.Release(); lane.Dispose(); _running.TryRemove(site.Name, out _); }
                 }, stoppingToken);
             }
-            status.NextDueUtc = enabled.Select(s => _nextRun.TryGetValue(s.Name, out var d) ? d : (DateTime?)null).Where(d => d > now).Min();
+            status.NextDueUtc = enabled.Select(s => scheduler.NextFor(s.Name)).Where(d => d > now).Min();
         }
         while (await timer.WaitForNextTickAsync(stoppingToken));
     }
@@ -228,9 +220,7 @@ public sealed class ScraperWorker(
         {
             // Its platform was paused while it waited its turn: not a failure of this company. It's checked after the pause.
             status.Stopped();
-            var after = paused.Pause.UntilUtc + TimeSpan.FromSeconds(Random.Shared.Next(0, 300));
-            _nextRun[site.Name] = after;
-            store.SaveSchedule(site.Name, after, null);
+            scheduler.Postpone(site.Name, paused.Pause.UntilUtc + TimeSpan.FromSeconds(Random.Shared.Next(0, 300)));
             logger.LogInformation("{Site}: not checked, {Message}", site.Name, paused.Message);
         }
         catch (Exception ex)

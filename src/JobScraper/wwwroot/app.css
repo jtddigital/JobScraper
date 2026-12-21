@@ -723,3 +723,12 @@ a.btn { text-decoration: none; display: inline-flex; align-items: center; }
 pre.co-json { white-space: pre-wrap; min-height: 0; }
 .az-table input { width: 100%; padding: 4px 6px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface); color: var(--text); }
 .az-table td { padding: 4px; }
+.sch-hours { display: grid; gap: 2px; }
+.sch-hour { display: grid; grid-template-columns: 90px 1fr; gap: 8px; align-items: start; padding: 4px 6px; border-radius: 6px; min-height: 30px; }
+.sch-hour:nth-child(odd) { background: var(--surface-2); }
+.sch-hour.over { outline: 2px dashed var(--accent); }
+.sch-label { color: var(--muted); font-size: 12.5px; padding-top: 3px; }
+.sch-chips { display: flex; flex-wrap: wrap; gap: 4px; }
+.sch-chip { font-size: 12px; padding: 2px 7px; border: 1px solid var(--border); border-left: 4px solid; border-radius: 5px; background: var(--surface); cursor: grab; white-space: nowrap; }
+.sch-chip.paused { opacity: .55; }
+.sch-dot { display: inline-block; width: 9px; height: 9px; border-radius: 2px; margin-right: 6px; }
